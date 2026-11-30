@@ -48,11 +48,11 @@ function createDefaultMisideStore() {
       patch_url: 'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/miside_ota/patch_v1.zip',
       patch_sha256: '52bae67b54b705e18883934634326e4bbd636cd6a7817a69a705808545c7d1d0',
       changelog: 'Base inicial PT-BR e Espanhol + OTA + Push nativo.',
-      apk_version_code: 3,
-      apk_version_name: '1.0.3-ptbr-es',
-      apk_url: '',
-      apk_sha256: '',
-      apk_changelog: '',
+      apk_version_code: 4,
+      apk_version_name: '1.0.4-ptbr-es',
+      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/miside-v1.0.4/MiSide_PTBR_ES_DeveSerBug_Final.apk',
+      apk_sha256: 'cf60699fbe966921db35097cdaf149e11eaea0ae9ed9e08a68e0b43564e3bc7e',
+      apk_changelog: 'Suporte a bônus de moedas via painel admin + diagnóstico Tamagotchi.',
       apk_mandatory: false
     }
   };
@@ -118,6 +118,14 @@ function loadStore() {
       store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
       store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
       store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
+      if ((store.miside.otaConfig.apk_version_code || 0) < 4 && !store.miside.otaConfig.apk_url) {
+        const defOta = createDefaultMisideStore().otaConfig;
+        store.miside.otaConfig.apk_version_code = defOta.apk_version_code;
+        store.miside.otaConfig.apk_version_name = defOta.apk_version_name;
+        store.miside.otaConfig.apk_url = defOta.apk_url;
+        store.miside.otaConfig.apk_sha256 = defOta.apk_sha256;
+        store.miside.otaConfig.apk_changelog = defOta.apk_changelog;
+      }
       if (!Array.isArray(store.miside.bonuses)) store.miside.bonuses = [];
       console.log('[BrasilRP Server] Estatisticas carregadas de', STATS_FILE);
     }
