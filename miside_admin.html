@@ -366,16 +366,35 @@
         <td>${e.detail}</td>
       </tr>`).join('');
 
+      const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const bl = document.getElementById('bonusList');
       const bonuses = d.bonuses || [];
       bl.innerHTML = bonuses.length
-        ? '<b>Bônus na fila:</b> ' + bonuses.map(b => `[${b.id}] +${b.amount} moedas → ${b.targetDeviceId} (${(b.claimedBy || []).length} resgates)`).join(' | ')
+        ? '<b>Bônus na fila:</b><div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">' + bonuses.map(b => {
+            const seen = (b.seenDetails && b.seenDetails.length) ? b.seenDetails : [];
+            const cnt = Math.max((b.claimedBy || []).length, seen.length);
+            const isAll = b.targetDeviceId === 'ALL';
+            const badge = cnt > 0
+              ? `<span class="badge ok">👁️ ${isAll ? 'Visto por ' + cnt : 'Visto / Resgatado'}</span>`
+              : `<span class="badge" style="background:rgba(255,193,7,0.18);color:#ffd54f;border-color:rgba(255,193,7,0.4);">⏳ Não viu ainda</span>`;
+            const who = seen.length ? ' (' + seen.map(s => esc(s.accountCode || s.deviceId) + ' ' + fmtTime(s.ts)).join(', ') + ')' : '';
+            return `<div>${badge} <b>+${b.amount} moedas</b> → <code>${esc(b.targetDeviceId)}</code> <span style="color:#b89cd8;">${esc(b.reason || '')}${who}</span></div>`;
+          }).join('') + '</div>'
         : 'Nenhum bônus ativo na fila.';
 
       const cl = document.getElementById('cmdList');
       const cmds = d.commands || [];
       cl.innerHTML = cmds.length
-        ? '<b>Comandos na fila:</b> ' + cmds.map(c => `[${c.type}] → ${c.target} (${(c.executedBy || []).length} execuções)`).join(' | ')
+        ? '<b>Notificações / Comandos na fila:</b><div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">' + cmds.map(c => {
+            const seen = (c.seenDetails && c.seenDetails.length) ? c.seenDetails : [];
+            const cnt = Math.max((c.executedBy || []).length, seen.length);
+            const isAll = c.target === 'ALL';
+            const badge = cnt > 0
+              ? `<span class="badge ok">👁️ ${isAll ? 'Visto por ' + cnt : 'Visto'}</span>`
+              : `<span class="badge" style="background:rgba(255,193,7,0.18);color:#ffd54f;border-color:rgba(255,193,7,0.4);">⏳ Não viu ainda</span>`;
+            const who = seen.length ? ' (' + seen.map(s => esc(s.accountCode || s.deviceId) + ' ' + fmtTime(s.ts)).join(', ') + ')' : '';
+            return `<div>${badge} <b>[${esc(c.type)}]</b> → <code>${esc(c.target)}</code> <span style="color:#b89cd8;">${esc(c.argStr || c.argNum || '')}${who}</span></div>`;
+          }).join('') + '</div>'
         : 'Nenhum comando na fila.';
 
       const csb = document.getElementById('cloudSavesBody');

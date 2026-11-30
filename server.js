@@ -51,11 +51,11 @@ function createDefaultMisideStore() {
       patch_url: 'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/miside_ota/patch_v1.zip',
       patch_sha256: '52bae67b54b705e18883934634326e4bbd636cd6a7817a69a705808545c7d1d0',
       changelog: 'Base inicial PT-BR e Espanhol + OTA + Push nativo.',
-      apk_version_code: 5,
-      apk_version_name: '1.0.5-ptbr-es',
-      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/miside-v1.0.5/MiSide_PTBR_ES_DeveSerBug_Final.apk',
-      apk_sha256: '84011763bd5eec7df5f68cf8bce8845d972375904598d2f9c105946dd9323a4c',
-      apk_changelog: 'ID fixo permanente, Cloud Save na nuvem, recuperação de conta e controles remotos.',
+      apk_version_code: 7,
+      apk_version_name: '1.0.7-ptbr-es',
+      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/miside-v1.0.7/MiSide_PTBR_ES_DeveSerBug_Final.apk',
+      apk_sha256: 'aff110c5afc66bd41cf397d52fb1c0e43d6915faea58a565c43a7499f6c41bd0',
+      apk_changelog: 'Pula o lobby direto para a última cena salva; bônus e avisos aparecem ao voltar ao jogo com status Visto no painel.',
       apk_mandatory: false
     }
   };
@@ -121,7 +121,7 @@ function loadStore() {
       store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
       store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
       store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
-      if ((store.miside.otaConfig.apk_version_code || 0) < 5) {
+      if ((store.miside.otaConfig.apk_version_code || 0) < 7) {
         const defOta = createDefaultMisideStore().otaConfig;
         store.miside.otaConfig.apk_version_code = defOta.apk_version_code;
         store.miside.otaConfig.apk_version_name = defOta.apk_version_name;
@@ -974,6 +974,8 @@ const server = http.createServer(async (req, res) => {
     const versionCode = parseInt(body.versionCode || body.version_code || '3', 10) || 3;
     const patchVersion = parseInt(body.patchVersion || body.patch_version || '1', 10) || 1;
     const ev = String(body.event || 'heartbeat').slice(0, 32);
+    const sceneName = String(body.sceneName || '').trim().slice(0, 96);
+    const isGameplayScene = (s) => !!s && !['SceneMenu', 'SceneAihasto', 'SceneLoading'].includes(s);
 
     if (!store.miside) store.miside = createDefaultMisideStore();
     const ms = store.miside;
@@ -1074,6 +1076,9 @@ const server = http.createServer(async (req, res) => {
     userRec.patchVersion = patchVersion;
     userRec.device = device;
     userRec.os = osName;
+    if (isGameplayScene(sceneName)) {
+      userRec.lastScene = sceneName;
+    }
     pushUnique(dayBucket.uniqueUsers, deviceId);
 
     function pushMsEvent(type, detail) {
@@ -1103,16 +1108,30 @@ const server = http.createServer(async (req, res) => {
       const bid = String(body.bonusId || body.details || '').split(':')[0].trim();
       if (Array.isArray(ms.bonuses) && bid) {
         const b = ms.bonuses.find(x => x.id === bid);
-        if (b && !b.claimedBy.includes(deviceId)) b.claimedBy.push(deviceId);
+        if (b) {
+          if (!Array.isArray(b.claimedBy)) b.claimedBy = [];
+          if (!b.claimedBy.includes(deviceId)) b.claimedBy.push(deviceId);
+          if (!Array.isArray(b.seenDetails)) b.seenDetails = [];
+          if (!b.seenDetails.some(s => s.deviceId === deviceId || s.accountCode === accountCode)) {
+            b.seenDetails.push({ deviceId, accountCode, device, ts: now });
+          }
+        }
       }
-      pushMsEvent('Bônus', `${device} resgatou bônus ${body.details || ''}`);
-    } else if (ev === 'cmd_ok') {
+      pushMsEvent('Bônus', `${device} (${accountCode}) viu/resgatou bônus ${body.details || ''}`);
+    } else if (ev === 'cmd_ok' || ev === 'cmd_seen') {
       const cid = String(body.details || '').split(':')[0].trim();
       if (Array.isArray(ms.commands) && cid) {
         const c = ms.commands.find(x => x.id === cid);
-        if (c && !c.executedBy.includes(accountCode)) c.executedBy.push(accountCode);
+        if (c) {
+          if (!Array.isArray(c.executedBy)) c.executedBy = [];
+          if (!c.executedBy.includes(accountCode)) c.executedBy.push(accountCode);
+          if (!Array.isArray(c.seenDetails)) c.seenDetails = [];
+          if (!c.seenDetails.some(s => s.accountCode === accountCode)) {
+            c.seenDetails.push({ deviceId, accountCode, device, ts: now });
+          }
+        }
       }
-      pushMsEvent('Comando', `${device} (${accountCode}) executou ${body.details || ''}`);
+      pushMsEvent('Comando', `${device} (${accountCode}) ${ev === 'cmd_seen' ? 'viu' : 'executou'} ${body.details || ''}`);
     } else if (ev === 'tama_diag') {
       pushMsEvent('TamaDiag', `${device} (${accountCode}): ${String(body.details || '').slice(0, 220)}`);
     } else if (ev === 'cloud_save' || ev === 'cloud_restore') {
@@ -1142,6 +1161,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     const csMeta = ms.cloudSaves && ms.cloudSaves[accountCode];
+    const lastScene = (csMeta && isGameplayScene(csMeta.sceneName) ? csMeta.sceneName : '') ||
+      (userRec && isGameplayScene(userRec.lastScene) ? userRec.lastScene : '');
     markDirty();
     sendJson(res, 200, {
       ok: true,
@@ -1149,6 +1170,7 @@ const server = http.createServer(async (req, res) => {
       accountCode,
       hasCloudSave: !!csMeta,
       cloudSaveUpdatedAt: csMeta ? csMeta.updatedAt : 0,
+      lastScene,
       push: ms.latestPush || null,
       pendingBonus,
       pendingCommand
@@ -1181,12 +1203,15 @@ const server = http.createServer(async (req, res) => {
       const savesDir = path.join(DATA_DIR, 'miside_saves');
       if (!fs.existsSync(savesDir)) fs.mkdirSync(savesDir, { recursive: true });
       const saveFile = path.join(savesDir, accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json');
-      const payload = { accountCode, deviceId, sceneName, saveHash, saveZipB64, updatedAt: now };
+      const prevMeta = ms.cloudSaves && ms.cloudSaves[accountCode];
+      const isValidScene = (s) => !!s && !['SceneMenu', 'SceneAihasto', 'SceneLoading'].includes(s);
+      const effectiveScene = isValidScene(sceneName) ? sceneName : ((prevMeta && isValidScene(prevMeta.sceneName)) ? prevMeta.sceneName : '');
+      const payload = { accountCode, deviceId, sceneName: effectiveScene, saveHash, saveZipB64, updatedAt: now };
       fs.writeFileSync(saveFile, JSON.stringify(payload), 'utf8');
       ms.cloudSaves[accountCode] = {
         accountCode,
         deviceId,
-        sceneName,
+        sceneName: effectiveScene,
         saveHash,
         sizeBytes: Buffer.byteLength(saveZipB64, 'base64'),
         updatedAt: now
