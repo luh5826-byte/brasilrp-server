@@ -51,11 +51,11 @@ function createDefaultMisideStore() {
       patch_url: 'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/miside_ota/patch_v1.zip',
       patch_sha256: '52bae67b54b705e18883934634326e4bbd636cd6a7817a69a705808545c7d1d0',
       changelog: 'Base inicial PT-BR e Espanhol + OTA + Push nativo.',
-      apk_version_code: 4,
-      apk_version_name: '1.0.4-ptbr-es',
-      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/miside-v1.0.4/MiSide_PTBR_ES_DeveSerBug_Final.apk',
-      apk_sha256: 'cf60699fbe966921db35097cdaf149e11eaea0ae9ed9e08a68e0b43564e3bc7e',
-      apk_changelog: 'Suporte a bônus de moedas via painel admin + diagnóstico Tamagotchi.',
+      apk_version_code: 5,
+      apk_version_name: '1.0.5-ptbr-es',
+      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/miside-v1.0.5/MiSide_PTBR_ES_DeveSerBug_Final.apk',
+      apk_sha256: '84011763bd5eec7df5f68cf8bce8845d972375904598d2f9c105946dd9323a4c',
+      apk_changelog: 'ID fixo permanente, Cloud Save na nuvem, recuperação de conta e controles remotos.',
       apk_mandatory: false
     }
   };
@@ -121,7 +121,7 @@ function loadStore() {
       store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
       store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
       store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
-      if ((store.miside.otaConfig.apk_version_code || 0) < 4 && !store.miside.otaConfig.apk_url) {
+      if ((store.miside.otaConfig.apk_version_code || 0) < 5) {
         const defOta = createDefaultMisideStore().otaConfig;
         store.miside.otaConfig.apk_version_code = defOta.apk_version_code;
         store.miside.otaConfig.apk_version_name = defOta.apk_version_name;
