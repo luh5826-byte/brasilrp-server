@@ -42,6 +42,9 @@ function createDefaultMisideStore() {
     recentEvents: [],
     latestPush: null,
     bonuses: [],
+    accounts: {},
+    cloudSaves: {},
+    commands: [],
     otaConfig: {
       patch_version: 1,
       version_name: '1.0.3-ptbr-es-p1',
@@ -127,6 +130,9 @@ function loadStore() {
         store.miside.otaConfig.apk_changelog = defOta.apk_changelog;
       }
       if (!Array.isArray(store.miside.bonuses)) store.miside.bonuses = [];
+      if (!store.miside.accounts || typeof store.miside.accounts !== 'object') store.miside.accounts = {};
+      if (!store.miside.cloudSaves || typeof store.miside.cloudSaves !== 'object') store.miside.cloudSaves = {};
+      if (!Array.isArray(store.miside.commands)) store.miside.commands = [];
       console.log('[BrasilRP Server] Estatisticas carregadas de', STATS_FILE);
     }
   } catch (err) {
@@ -971,6 +977,40 @@ const server = http.createServer(async (req, res) => {
 
     if (!store.miside) store.miside = createDefaultMisideStore();
     const ms = store.miside;
+    if (!ms.accounts || typeof ms.accounts !== 'object') ms.accounts = {};
+    if (!ms.cloudSaves || typeof ms.cloudSaves !== 'object') ms.cloudSaves = {};
+    if (!Array.isArray(ms.commands)) ms.commands = [];
+
+    // Resolve ou cria Account ID permanente (MSD-XXXXXX)
+    let accountCode = String(body.accountCode || '').trim().toUpperCase().slice(0, 24);
+    if (accountCode && !ms.accounts[accountCode]) {
+      accountCode = '';
+    }
+    if (!accountCode && ms.users[deviceId] && ms.users[deviceId].accountCode && ms.accounts[ms.users[deviceId].accountCode]) {
+      accountCode = ms.users[deviceId].accountCode;
+    }
+    if (!accountCode) {
+      for (const [ac, accObj] of Object.entries(ms.accounts)) {
+        if (Array.isArray(accObj.deviceIds) && accObj.deviceIds.includes(deviceId)) {
+          accountCode = ac;
+          break;
+        }
+      }
+    }
+    if (!accountCode) {
+      const h = crypto.createHash('sha1').update('miside_acc_' + deviceId).digest('hex').slice(0, 6).toUpperCase();
+      accountCode = 'MSD-' + h;
+      while (ms.accounts[accountCode]) {
+        accountCode = 'MSD-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      }
+      ms.accounts[accountCode] = { accountCode, deviceIds: [deviceId], createdAt: now, lastSeen: now };
+    } else {
+      const acc = ms.accounts[accountCode];
+      if (!Array.isArray(acc.deviceIds)) acc.deviceIds = [];
+      if (!acc.deviceIds.includes(deviceId)) acc.deviceIds.push(deviceId);
+      acc.lastSeen = now;
+    }
+
     const dKey = dayKey(now);
     if (!ms.daily[dKey]) {
       ms.daily[dKey] = { sessions: 0, uniqueUsers: [], peakOnline: 0, otaUpdates: 0 };
@@ -981,6 +1021,7 @@ const server = http.createServer(async (req, res) => {
     if (!onlineEntry) {
       onlineEntry = {
         deviceId,
+        accountCode,
         device,
         os: osName,
         locale,
@@ -992,6 +1033,7 @@ const server = http.createServer(async (req, res) => {
       };
       misideOnline.set(deviceId, onlineEntry);
     } else {
+      onlineEntry.accountCode = accountCode;
       onlineEntry.lastPingAt = now;
       onlineEntry.locale = locale;
       onlineEntry.versionCode = versionCode;
@@ -1012,6 +1054,7 @@ const server = http.createServer(async (req, res) => {
     if (!userRec) {
       userRec = {
         deviceId,
+        accountCode,
         device,
         os: osName,
         locale,
@@ -1024,6 +1067,7 @@ const server = http.createServer(async (req, res) => {
       };
       ms.users[deviceId] = userRec;
     }
+    userRec.accountCode = accountCode;
     userRec.lastSeen = now;
     userRec.locale = locale;
     userRec.versionCode = versionCode;
@@ -1062,12 +1106,23 @@ const server = http.createServer(async (req, res) => {
         if (b && !b.claimedBy.includes(deviceId)) b.claimedBy.push(deviceId);
       }
       pushMsEvent('Bônus', `${device} resgatou bônus ${body.details || ''}`);
+    } else if (ev === 'cmd_ok') {
+      const cid = String(body.details || '').split(':')[0].trim();
+      if (Array.isArray(ms.commands) && cid) {
+        const c = ms.commands.find(x => x.id === cid);
+        if (c && !c.executedBy.includes(accountCode)) c.executedBy.push(accountCode);
+      }
+      pushMsEvent('Comando', `${device} (${accountCode}) executou ${body.details || ''}`);
+    } else if (ev === 'tama_diag') {
+      pushMsEvent('TamaDiag', `${device} (${accountCode}): ${String(body.details || '').slice(0, 220)}`);
+    } else if (ev === 'cloud_save' || ev === 'cloud_restore') {
+      pushMsEvent(ev === 'cloud_save' ? 'Cloud Save' : 'Cloud Restore', `${device} (${accountCode}) ${body.details || ''}`);
     }
 
     let pendingBonus = null;
     if (Array.isArray(ms.bonuses)) {
       const found = ms.bonuses.find(b =>
-        (b.targetDeviceId === 'ALL' || b.targetDeviceId === deviceId) &&
+        (b.targetDeviceId === 'ALL' || b.targetDeviceId === deviceId || b.targetDeviceId === accountCode) &&
         !b.claimedBy.includes(deviceId)
       );
       if (found) {
@@ -1075,12 +1130,144 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    let pendingCommand = null;
+    if (Array.isArray(ms.commands)) {
+      const cmd = ms.commands.find(c =>
+        (c.target === 'ALL' || c.target === deviceId || c.target === accountCode) &&
+        !c.executedBy.includes(accountCode)
+      );
+      if (cmd) {
+        pendingCommand = { id: cmd.id, type: cmd.type, argStr: cmd.argStr, argNum: cmd.argNum };
+      }
+    }
+
+    const csMeta = ms.cloudSaves && ms.cloudSaves[accountCode];
     markDirty();
     sendJson(res, 200, {
       ok: true,
       misideOnline: misideOnline.size,
+      accountCode,
+      hasCloudSave: !!csMeta,
+      cloudSaveUpdatedAt: csMeta ? csMeta.updatedAt : 0,
       push: ms.latestPush || null,
-      pendingBonus
+      pendingBonus,
+      pendingCommand
+    });
+    return;
+  }
+
+  // 2D-2. Cloud Save (upload do progresso ZIP Base64)
+  if (pathname === '/api/miside/cloud-save' && req.method === 'POST') {
+    const body = await readJsonBody(req, 4 * 1024 * 1024);
+    const now = Date.now();
+    const deviceId = String(body.deviceId || '').trim().slice(0, 64);
+    let accountCode = String(body.accountCode || '').trim().toUpperCase().slice(0, 24);
+    const saveZipB64 = String(body.saveZipB64 || '');
+    const sceneName = String(body.sceneName || '').trim().slice(0, 80);
+    const saveHash = String(body.saveHash || '').trim().slice(0, 64);
+
+    if (!store.miside) store.miside = createDefaultMisideStore();
+    const ms = store.miside;
+    if (!ms.accounts) ms.accounts = {};
+    if (!ms.cloudSaves) ms.cloudSaves = {};
+
+    if (!accountCode && deviceId && ms.users[deviceId]) accountCode = ms.users[deviceId].accountCode || '';
+    if (!accountCode || !saveZipB64 || saveZipB64.length > 3 * 1024 * 1024) {
+      sendJson(res, 400, { ok: false, error: 'Dados de save invalidos ou excedem limite.' });
+      return;
+    }
+
+    try {
+      const savesDir = path.join(DATA_DIR, 'miside_saves');
+      if (!fs.existsSync(savesDir)) fs.mkdirSync(savesDir, { recursive: true });
+      const saveFile = path.join(savesDir, accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json');
+      const payload = { accountCode, deviceId, sceneName, saveHash, saveZipB64, updatedAt: now };
+      fs.writeFileSync(saveFile, JSON.stringify(payload), 'utf8');
+      ms.cloudSaves[accountCode] = {
+        accountCode,
+        deviceId,
+        sceneName,
+        saveHash,
+        sizeBytes: Buffer.byteLength(saveZipB64, 'base64'),
+        updatedAt: now
+      };
+      markDirty();
+      sendJson(res, 200, { ok: true, accountCode, updatedAt: now });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err.message });
+    }
+    return;
+  }
+
+  // 2D-3. Cloud Save (download do progresso)
+  if (pathname === '/api/miside/cloud-save' && req.method === 'GET') {
+    if (!store.miside) store.miside = createDefaultMisideStore();
+    const ms = store.miside;
+    const deviceId = String(urlObj.searchParams.get('deviceId') || '').trim().slice(0, 64);
+    let accountCode = String(urlObj.searchParams.get('accountCode') || '').trim().toUpperCase().slice(0, 24);
+    if (!accountCode && deviceId && ms.users[deviceId]) accountCode = ms.users[deviceId].accountCode || '';
+    if (!accountCode) {
+      sendJson(res, 404, { ok: false, error: 'Conta nao encontrada.' });
+      return;
+    }
+    const saveFile = path.join(DATA_DIR, 'miside_saves', accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json');
+    if (!fs.existsSync(saveFile)) {
+      sendJson(res, 404, { ok: false, error: 'Nenhum save na nuvem.' });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(saveFile, 'utf8'));
+      sendJson(res, 200, {
+        ok: true,
+        accountCode,
+        sceneName: parsed.sceneName || '',
+        saveHash: parsed.saveHash || '',
+        saveZipB64: parsed.saveZipB64 || '',
+        updatedAt: parsed.updatedAt || 0
+      });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err.message });
+    }
+    return;
+  }
+
+  // 2D-4. Recuperar / vincular conta por AccountCode (ao trocar de aparelho)
+  if (pathname === '/api/miside/account/recover' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const now = Date.now();
+    const deviceId = String(body.deviceId || '').trim().slice(0, 64);
+    const accountCode = String(body.accountCode || '').trim().toUpperCase().slice(0, 24);
+    if (!store.miside) store.miside = createDefaultMisideStore();
+    const ms = store.miside;
+    if (!ms.accounts || !ms.accounts[accountCode]) {
+      sendJson(res, 404, { ok: false, error: 'Codigo de conta nao encontrado.' });
+      return;
+    }
+    const acc = ms.accounts[accountCode];
+    if (deviceId) {
+      if (!Array.isArray(acc.deviceIds)) acc.deviceIds = [];
+      if (!acc.deviceIds.includes(deviceId)) acc.deviceIds.push(deviceId);
+      if (ms.users[deviceId]) ms.users[deviceId].accountCode = accountCode;
+      if (misideOnline.has(deviceId)) misideOnline.get(deviceId).accountCode = accountCode;
+    }
+    acc.lastSeen = now;
+    let saveData = null;
+    const saveFile = path.join(DATA_DIR, 'miside_saves', accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json');
+    if (fs.existsSync(saveFile)) {
+      try {
+        saveData = JSON.parse(fs.readFileSync(saveFile, 'utf8'));
+      } catch (_) {}
+    }
+    if (!Array.isArray(ms.recentEvents)) ms.recentEvents = [];
+    ms.recentEvents.unshift({ ts: now, type: 'Conta Vinculada', detail: `${accountCode} vinculada ao dispositivo ${deviceId.slice(0, 12)}` });
+    markDirty();
+    sendJson(res, 200, {
+      ok: true,
+      accountCode,
+      hasCloudSave: !!saveData,
+      sceneName: saveData ? (saveData.sceneName || '') : '',
+      saveZipB64: saveData ? (saveData.saveZipB64 || '') : '',
+      updatedAt: saveData ? (saveData.updatedAt || 0) : 0
     });
     return;
   }
@@ -1296,8 +1483,51 @@ const server = http.createServer(async (req, res) => {
         recentEvents: (ms.recentEvents || []).slice(0, 80),
         latestPush: ms.latestPush || null,
         bonuses: (ms.bonuses || []).slice(0, 20),
+        commands: (ms.commands || []).slice(0, 20),
+        accountsCount: Object.keys(ms.accounts || {}).length,
+        cloudSaves: Object.values(ms.cloudSaves || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 50),
         otaConfig: Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {})
       });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/command' && req.method === 'POST') {
+      if (!store.miside) store.miside = createDefaultMisideStore();
+      if (!Array.isArray(store.miside.commands)) store.miside.commands = [];
+      const body = await readJsonBody(req);
+      if (body.clear) {
+        store.miside.commands = [];
+        saveStoreNow();
+        sendJson(res, 200, { ok: true, commands: [] });
+        return;
+      }
+      const type = String(body.type || '').trim().slice(0, 32);
+      const target = String(body.target || 'ALL').trim().slice(0, 64) || 'ALL';
+      const argStr = String(body.argStr || '').trim().slice(0, 240);
+      const argNum = Number(body.argNum || 0) || 0;
+      if (!type) {
+        sendJson(res, 400, { ok: false, error: 'Tipo de comando obrigatorio.' });
+        return;
+      }
+      const cmdObj = {
+        id: 'ms_cmd_' + Date.now(),
+        target,
+        type,
+        argStr,
+        argNum,
+        ts: Date.now(),
+        executedBy: []
+      };
+      store.miside.commands.unshift(cmdObj);
+      if (store.miside.commands.length > 50) store.miside.commands.length = 50;
+      if (!Array.isArray(store.miside.recentEvents)) store.miside.recentEvents = [];
+      store.miside.recentEvents.unshift({
+        ts: cmdObj.ts,
+        type: 'Comando Enviado',
+        detail: `${type} (${argStr || argNum}) -> ${target}`
+      });
+      saveStoreNow();
+      sendJson(res, 200, { ok: true, command: cmdObj });
       return;
     }
 

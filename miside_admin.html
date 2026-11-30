@@ -180,12 +180,60 @@
       </div>
 
       <div class="card">
-        <h2>Dispositivos Conectados &amp; Histórico (ID, Modelo, Idioma, Versões)</h2>
+        <h2>Controles Remotos ao Vivo (In-Game)</h2>
+        <div class="grid-2" style="gap:10px;">
+          <div>
+            <label>Alvo (ALL, Conta MSD-XXXXXX ou Device ID)</label>
+            <input id="cmdTarget" value="ALL" placeholder="ALL ou clique em um ID abaixo" />
+          </div>
+          <div>
+            <label>Ação / Controle</label>
+            <select id="cmdType" style="width:100%;padding:10px;border-radius:10px;background:#120b22;color:#fff;border:1px solid rgba(255,77,141,0.35);">
+              <option value="message">Mensagem Popup na Tela</option>
+              <option value="load_scene">Carregar Cena / Fase (SceneManager)</option>
+              <option value="speed_mult">Multiplicador de Velocidade (PlayerMove)</option>
+              <option value="unlock_achievements">Desbloquear Conquistas / Capítulos</option>
+              <option value="force_save">Forçar Backup Cloud Save Agora</option>
+              <option value="restore_save">Forçar Restauração do Cloud Save</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          <div>
+            <label>Parâmetro Texto (mensagem ou nome da cena)</label>
+            <input id="cmdArgStr" placeholder="Ex: Olá jogador! ou nome exato da cena" />
+          </div>
+          <div>
+            <label>Parâmetro Numérico (velocidade, etc.)</label>
+            <input id="cmdArgNum" type="number" step="0.1" value="1.5" />
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn" onclick="sendCommand(false)">Enviar Comando</button>
+          <button class="btn danger" onclick="sendCommand(true)">Limpar Comandos</button>
+        </div>
+        <div id="cmdStatus" class="msg"></div>
+        <div id="cmdList" class="msg" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Cloud Saves (Progresso na Nuvem por Conta)</h2>
+        <div class="table-wrap" style="max-height:220px;">
+          <table>
+            <thead><tr><th>Conta ID</th><th>Última Cena</th><th>Tamanho</th><th>Atualizado em</th><th>Ação</th></tr></thead>
+            <tbody id="cloudSavesBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Dispositivos Conectados &amp; Histórico (ID, Conta, Modelo, Idioma, Versões)</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Status</th>
+                <th>Conta ID</th>
                 <th>Device ID</th>
                 <th>Modelo</th>
                 <th>Android</th>
@@ -299,7 +347,8 @@
         const isOn = onlineIds.has(u.deviceId);
         return `<tr>
           <td><span class="pill ${isOn ? 'on' : 'off'}">${isOn ? 'ONLINE' : 'OFF'}</span></td>
-          <td><code style="cursor:pointer;text-decoration:underline;" title="Clique para selecionar no Bônus" onclick="document.getElementById('bonusTarget').value='${u.deviceId}'">${u.deviceId}</code></td>
+          <td><code style="cursor:pointer;color:#02e8e0;text-decoration:underline;" title="Selecionar Conta" onclick="selectTarget('${u.accountCode || u.deviceId}')">${u.accountCode || '-'}</code></td>
+          <td><code style="cursor:pointer;text-decoration:underline;" title="Selecionar Device ID" onclick="selectTarget('${u.deviceId}')">${u.deviceId}</code></td>
           <td>${u.device || '-'}</td>
           <td>${u.os || '-'}</td>
           <td>${u.locale || '-'}</td>
@@ -322,6 +371,50 @@
       bl.innerHTML = bonuses.length
         ? '<b>Bônus na fila:</b> ' + bonuses.map(b => `[${b.id}] +${b.amount} moedas → ${b.targetDeviceId} (${(b.claimedBy || []).length} resgates)`).join(' | ')
         : 'Nenhum bônus ativo na fila.';
+
+      const cl = document.getElementById('cmdList');
+      const cmds = d.commands || [];
+      cl.innerHTML = cmds.length
+        ? '<b>Comandos na fila:</b> ' + cmds.map(c => `[${c.type}] → ${c.target} (${(c.executedBy || []).length} execuções)`).join(' | ')
+        : 'Nenhum comando na fila.';
+
+      const csb = document.getElementById('cloudSavesBody');
+      const saves = d.cloudSaves || [];
+      csb.innerHTML = saves.length ? saves.map(s => `<tr>
+        <td><code>${s.accountCode}</code></td>
+        <td>${s.sceneName || '-'}</td>
+        <td>${Math.round((s.sizeBytes || 0) / 1024)} KB</td>
+        <td>${fmtTime(s.updatedAt)}</td>
+        <td><button class="btn" style="padding:4px 10px;font-size:12px;" onclick="triggerRestore('${s.accountCode}')">Restaurar</button></td>
+      </tr>`).join('') : '<tr><td colspan="5">Nenhum save na nuvem ainda.</td></tr>';
+    }
+
+    function selectTarget(id) {
+      document.getElementById('bonusTarget').value = id;
+      document.getElementById('cmdTarget').value = id;
+    }
+
+    async function sendCommand(clear) {
+      const payload = clear ? { clear: true } : {
+        target: (document.getElementById('cmdTarget').value || 'ALL').trim(),
+        type: document.getElementById('cmdType').value,
+        argStr: document.getElementById('cmdArgStr').value.trim(),
+        argNum: parseFloat(document.getElementById('cmdArgNum').value) || 0
+      };
+      const r = await api('/api/admin/miside/command', { method: 'POST', body: JSON.stringify(payload) });
+      document.getElementById('cmdStatus').textContent = r.ok
+        ? (clear ? 'Fila de comandos limpa.' : 'Comando enfileirado: ' + r.command.type + ' -> ' + r.command.target)
+        : (r.error || 'Erro ao enviar comando');
+      loadStats(false);
+    }
+
+    async function triggerRestore(accountCode) {
+      const r = await api('/api/admin/miside/command', {
+        method: 'POST',
+        body: JSON.stringify({ target: accountCode, type: 'restore_save', argStr: accountCode, argNum: 0 })
+      });
+      document.getElementById('cmdStatus').textContent = r.ok ? 'Restauração enviada para ' + accountCode : (r.error || 'Erro');
+      loadStats(false);
     }
 
     async function sendBonus(clear) {
