@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiSide Admin — Telemetria, Push &amp; OTA</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #281548 0%, #140b24 55%, #0a0514 100%);
+      color: #f5e9ff;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      margin-bottom: 20px; padding: 16px 20px;
+      background: rgba(25, 14, 43, 0.94); border: 2px solid #ff4d8d; border-radius: 18px;
+    }
+    .topbar h1 { font-size: 22px; color: #ffd54f; }
+    .topbar small { color: #02e8e0; font-weight: 600; }
+    .btn {
+      padding: 10px 16px; border-radius: 12px; border: 1px solid #ff80ab;
+      background: linear-gradient(135deg, #e91e63, #c2185b); color: #fff;
+      font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    .btn.cyan { background: #24153b; border-color: #02e8e0; color: #02e8e0; }
+    .btn.danger { background: #3b1322; border-color: #ff5252; color: #ff8a80; }
+    .card {
+      background: rgba(25, 14, 43, 0.94); border: 1px solid rgba(255, 77, 141, 0.35);
+      border-radius: 18px; padding: 18px; margin-bottom: 18px;
+    }
+    .card h2 { font-size: 15px; color: #ffd54f; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+    .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stat {
+      background: rgba(25, 14, 43, 0.94); border: 1px solid rgba(2, 232, 224, 0.35);
+      border-radius: 16px; padding: 14px 16px;
+    }
+    .stat .lbl { font-size: 12px; color: #b39ddb; margin-bottom: 4px; }
+    .stat .val { font-size: 26px; font-weight: 900; color: #02e8e0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    label { display: block; font-size: 12px; color: #b39ddb; margin: 8px 0 4px; }
+    input, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      background: #120821; border: 1px solid #5c3d80; color: #fff; font-size: 13px;
+    }
+    textarea { min-height: 64px; resize: vertical; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    th { color: #02e8e0; font-weight: 700; }
+    .table-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .pill.on { background: rgba(0, 230, 118, 0.18); color: #69f0ae; }
+    .pill.off { background: rgba(255, 255, 255, 0.08); color: #b39ddb; }
+    .login-box { max-width: 380px; margin: 80px auto; text-align: center; }
+    .hidden { display: none; }
+    .msg { margin-top: 10px; font-size: 13px; color: #02e8e0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="loginView" class="card login-box">
+      <h2>MiSide • Painel Admin</h2>
+      <p style="font-size:13px;color:#b39ddb;margin-bottom:14px;">Telemetria, Push Nativo e OTA (Patch + APK)</p>
+      <input type="password" id="pwdInput" placeholder="Senha do painel" />
+      <div class="row" style="justify-content:center;">
+        <button class="btn" onclick="doLogin()">Entrar</button>
+      </div>
+      <div id="loginErr" class="msg" style="color:#ff80ab;"></div>
+    </div>
+
+    <div id="dashView" class="hidden">
+      <div class="topbar">
+        <div>
+          <h1>MiSide PT-BR/ES • Painel DeveSerBug</h1>
+          <small id="lastSync">Atualizando...</small>
+        </div>
+        <div class="row" style="margin-top:0;">
+          <button class="btn cyan" onclick="loadStats()">Atualizar</button>
+          <button class="btn danger" onclick="resetStats()">Zerar Stats</button>
+          <button class="btn cyan" onclick="doLogout()">Sair</button>
+        </div>
+      </div>
+
+      <div class="grid-stats">
+        <div class="stat"><div class="lbl">Online Agora</div><div class="val" id="stOnline">0</div></div>
+        <div class="stat"><div class="lbl">Dispositivos Únicos</div><div class="val" id="stUnique">0</div></div>
+        <div class="stat"><div class="lbl">Acessos (Sessões)</div><div class="val" id="stSessions">0</div></div>
+        <div class="stat"><div class="lbl">Pico Online</div><div class="val" id="stPeak">0</div></div>
+        <div class="stat"><div class="lbl">Patches OTA</div><div class="val" id="stOta">0</div></div>
+        <div class="stat"><div class="lbl">Updates APK</div><div class="val" id="stApk">0</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Notificação Push Nativa</h2>
+          <label>Título da Notificação</label>
+          <input id="pushTitle" placeholder="Ex: MiSide PT-BR • Nova Atualização!" />
+          <label>Mensagem</label>
+          <textarea id="pushBody" placeholder="Digite a mensagem que aparecerá na barra de notificações do Android..."></textarea>
+          <label>URL ao tocar (opcional — vazio abre o jogo)</label>
+          <input id="pushUrl" placeholder="https://t.me/hentaigamestranslated" />
+          <div class="row">
+            <button class="btn" onclick="sendPush(false)">Enviar Push Agora</button>
+            <button class="btn danger" onclick="sendPush(true)">Limpar Push</button>
+          </div>
+          <div id="pushStatus" class="msg"></div>
+        </div>
+
+        <div class="card">
+          <h2>Sistema OTA (Patch + APK Completo)</h2>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label>Patch Version (int)</label>
+              <input id="otaPatchVer" type="number" />
+            </div>
+            <div>
+              <label>Version Name</label>
+              <input id="otaVerName" />
+            </div>
+          </div>
+          <label>Patch ZIP URL</label>
+          <input id="otaPatchUrl" />
+          <label>Patch SHA-256 (opcional)</label>
+          <input id="otaPatchSha" />
+          <label>Changelog do Patch</label>
+          <input id="otaChangelog" />
+
+          <hr style="border:0;border-top:1px solid rgba(255,77,141,0.25);margin:14px 0;">
+
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label>APK Version Code (int)</label>
+              <input id="apkVerCode" type="number" />
+            </div>
+            <div>
+              <label>APK Version Name</label>
+              <input id="apkVerName" />
+            </div>
+          </div>
+          <label>APK Download URL (deixe vazio se não houver APK novo)</label>
+          <input id="apkUrl" placeholder="https://.../MiSide_nova_versao.apk" />
+          <label>APK SHA-256 (opcional)</label>
+          <input id="apkSha" />
+          <label>Changelog do APK</label>
+          <input id="apkChangelog" />
+          <div class="row">
+            <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;">
+              <input id="apkMandatory" type="checkbox" style="width:auto;" /> Atualização obrigatória
+            </label>
+            <button class="btn" onclick="saveOta()">Salvar &amp; Publicar OTA</button>
+          </div>
+          <div id="otaStatus" class="msg"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Dispositivos Conectados &amp; Histórico (ID, Modelo, Idioma, Versões)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Device ID</th>
+                <th>Modelo</th>
+                <th>Android</th>
+                <th>Idioma</th>
+                <th>APK</th>
+                <th>Patch</th>
+                <th>Sessões</th>
+                <th>Último Acesso</th>
+              </tr>
+            </thead>
+            <tbody id="devicesBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Eventos Recentes</h2>
+        <div class="table-wrap" style="max-height:260px;">
+          <table>
+            <thead><tr><th>Hora</th><th>Tipo</th><th>Detalhe</th></tr></thead>
+            <tbody id="eventsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'miside_admin_token';
+    let token = localStorage.getItem(TOKEN_KEY) || '';
+    let timer = null;
+
+    function fmtTime(ts) {
+      if (!ts) return '-';
+      return new Date(ts).toLocaleString('pt-BR');
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const r = await fetch(path, Object.assign({}, opts, { headers }));
+      return r.json();
+    }
+
+    async function doLogin() {
+      const password = document.getElementById('pwdInput').value;
+      const res = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password }) });
+      if (res.ok && res.token) {
+        token = res.token;
+        localStorage.setItem(TOKEN_KEY, token);
+        showDash();
+      } else {
+        document.getElementById('loginErr').textContent = res.error || 'Erro ao entrar';
+      }
+    }
+
+    function doLogout() {
+      localStorage.removeItem(TOKEN_KEY);
+      token = '';
+      if (timer) clearInterval(timer);
+      document.getElementById('dashView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    function showDash() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('dashView').classList.remove('hidden');
+      loadStats(true);
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => loadStats(false), 10000);
+    }
+
+    async function loadStats(fillForms = false) {
+      const d = await api('/api/admin/miside/stats');
+      if (d.error === 'Nao autorizado.') return doLogout();
+      document.getElementById('lastSync').textContent = 'Sincronizado em ' + new Date().toLocaleTimeString('pt-BR');
+      document.getElementById('stOnline').textContent = d.onlineCount || 0;
+      document.getElementById('stUnique').textContent = d.uniqueUsersCount || 0;
+      document.getElementById('stSessions').textContent = (d.totals && d.totals.sessions) || 0;
+      document.getElementById('stPeak').textContent = (d.totals && d.totals.peakOnline) || 0;
+      document.getElementById('stOta').textContent = (d.totals && d.totals.otaUpdates) || 0;
+      document.getElementById('stApk').textContent = (d.totals && d.totals.apkUpdates) || 0;
+
+      if (fillForms && d.otaConfig) {
+        const c = d.otaConfig;
+        document.getElementById('otaPatchVer').value = c.patch_version || 1;
+        document.getElementById('otaVerName').value = c.version_name || '';
+        document.getElementById('otaPatchUrl').value = c.patch_url || '';
+        document.getElementById('otaPatchSha').value = c.patch_sha256 || '';
+        document.getElementById('otaChangelog').value = c.changelog || '';
+        document.getElementById('apkVerCode').value = c.apk_version_code || 3;
+        document.getElementById('apkVerName').value = c.apk_version_name || '';
+        document.getElementById('apkUrl').value = c.apk_url || '';
+        document.getElementById('apkSha').value = c.apk_sha256 || '';
+        document.getElementById('apkChangelog').value = c.apk_changelog || '';
+        document.getElementById('apkMandatory').checked = !!c.apk_mandatory;
+      }
+
+      if (d.latestPush) {
+        document.getElementById('pushStatus').textContent = 'Push ativo: ' + d.latestPush.title + ' — ' + d.latestPush.body;
+      }
+
+      const onlineIds = new Set((d.onlinePlayers || []).map(p => p.deviceId));
+      const allUsers = [...(d.onlinePlayers || [])];
+      for (const u of (d.recentUsers || [])) {
+        if (!onlineIds.has(u.deviceId)) allUsers.push(u);
+      }
+
+      const db = document.getElementById('devicesBody');
+      db.innerHTML = allUsers.map(u => {
+        const isOn = onlineIds.has(u.deviceId);
+        return `<tr>
+          <td><span class="pill ${isOn ? 'on' : 'off'}">${isOn ? 'ONLINE' : 'OFF'}</span></td>
+          <td><code>${u.deviceId}</code></td>
+          <td>${u.device || '-'}</td>
+          <td>${u.os || '-'}</td>
+          <td>${u.locale || '-'}</td>
+          <td>v${u.versionCode || '-'}</td>
+          <td>p${u.patchVersion || '-'}</td>
+          <td>${u.sessions || 1}</td>
+          <td>${fmtTime(u.lastPingAt || u.lastSeen)}</td>
+        </tr>`;
+      }).join('');
+
+      const eb = document.getElementById('eventsBody');
+      eb.innerHTML = (d.recentEvents || []).map(e => `<tr>
+        <td>${fmtTime(e.ts)}</td>
+        <td><b>${e.type}</b></td>
+        <td>${e.detail}</td>
+      </tr>`).join('');
+    }
+
+    async function sendPush(clear) {
+      const payload = clear ? { clear: true } : {
+        title: document.getElementById('pushTitle').value,
+        body: document.getElementById('pushBody').value,
+        url: document.getElementById('pushUrl').value
+      };
+      const r = await api('/api/admin/miside/push', { method: 'POST', body: JSON.stringify(payload) });
+      document.getElementById('pushStatus').textContent = r.ok
+        ? (clear ? 'Push removido.' : 'Push enviado! ID: ' + r.push.id)
+        : (r.error || 'Erro ao enviar push');
+      loadStats(false);
+    }
+
+    async function saveOta() {
+      const payload = {
+        patch_version: parseInt(document.getElementById('otaPatchVer').value, 10) || 1,
+        version_name: document.getElementById('otaVerName').value,
+        patch_url: document.getElementById('otaPatchUrl').value,
+        patch_sha256: document.getElementById('otaPatchSha').value,
+        changelog: document.getElementById('otaChangelog').value,
+        apk_version_code: parseInt(document.getElementById('apkVerCode').value, 10) || 3,
+        apk_version_name: document.getElementById('apkVerName').value,
+        apk_url: document.getElementById('apkUrl').value,
+        apk_sha256: document.getElementById('apkSha').value,
+        apk_changelog: document.getElementById('apkChangelog').value,
+        apk_mandatory: document.getElementById('apkMandatory').checked
+      };
+      const r = await api('/api/admin/miside/ota', { method: 'POST', body: JSON.stringify(payload) });
+      document.getElementById('otaStatus').textContent = r.ok ? 'Configuração OTA publicada no servidor!' : (r.error || 'Erro');
+      loadStats(false);
+    }
+
+    async function resetStats() {
+      if (!confirm('Zerar todas as estatísticas do MiSide?')) return;
+      await api('/api/admin/miside/reset', { method: 'POST', body: '{}' });
+      loadStats(true);
+    }
+
+    if (token) showDash();
+  </script>
+</body>
+</html>

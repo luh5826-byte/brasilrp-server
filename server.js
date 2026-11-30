@@ -11,6 +11,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const ADMIN_HTML_FILE = path.join(__dirname, 'admin.html');
 const REC_ADMIN_HTML_FILE = path.join(__dirname, 'rec_admin.html');
+const MISIDE_ADMIN_HTML_FILE = path.join(__dirname, 'miside_admin.html');
 
 // Sessoes de admin em memoria: token -> expiresAt
 const adminSessions = new Map();
@@ -21,7 +22,40 @@ const players = new Map();
 // Jogadores online no jogo REC PT-BR (via heartbeat HTTP): deviceId -> recPlayerObj
 const recOnline = new Map();
 const REC_ONLINE_TTL_MS = 75 * 1000;
+// Jogadores online no jogo MiSide PT-BR/ES (via heartbeat HTTP): deviceId -> misidePlayerObj
+const misideOnline = new Map();
+const MISIDE_ONLINE_TTL_MS = 90 * 1000;
 let nextId = 1;
+
+function createDefaultMisideStore() {
+  return {
+    totals: {
+      sessions: 0,
+      peakOnline: 0,
+      peakOnlineAt: null,
+      otaUpdates: 0,
+      apkUpdates: 0,
+      telegramClicks: 0
+    },
+    users: {},
+    daily: {},
+    recentEvents: [],
+    latestPush: null,
+    otaConfig: {
+      patch_version: 1,
+      version_name: '1.0.3-ptbr-es-p1',
+      patch_url: 'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/miside_ota/patch_v1.zip',
+      patch_sha256: '52bae67b54b705e18883934634326e4bbd636cd6a7817a69a705808545c7d1d0',
+      changelog: 'Base inicial PT-BR e Espanhol + OTA + Push nativo.',
+      apk_version_code: 3,
+      apk_version_name: '1.0.3-ptbr-es',
+      apk_url: '',
+      apk_sha256: '',
+      apk_changelog: '',
+      apk_mandatory: false
+    }
+  };
+}
 
 function createDefaultRecStore() {
   return {
@@ -63,7 +97,8 @@ function createDefaultStore() {
     crashReports: [],   // [{ ts, deviceId, playerName, appVersion, device, os, gpu, ramGb, cpuCores, screen, network, cause, reason, stack, context }]
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
-    rec: createDefaultRecStore()
+    rec: createDefaultRecStore(),
+    miside: createDefaultMisideStore()
   };
 }
 
@@ -79,6 +114,9 @@ function loadStore() {
       store.totals = Object.assign(createDefaultStore().totals, parsed.totals || {});
       store.rec = Object.assign(createDefaultRecStore(), parsed.rec || {});
       store.rec.totals = Object.assign(createDefaultRecStore().totals, (parsed.rec && parsed.rec.totals) || {});
+      store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
+      store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
+      store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
       console.log('[BrasilRP Server] Estatisticas carregadas de', STATS_FILE);
     }
   } catch (err) {
@@ -907,6 +945,158 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 2D. Telemetria & Heartbeat em tempo real do jogo MiSide PT-BR/ES
+  if (pathname === '/api/miside/heartbeat' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const now = Date.now();
+    const ip = getClientIp(req);
+    const deviceId = String(body.deviceId || body.device_id || '').trim().slice(0, 64) ||
+      ('ms_' + crypto.createHash('sha1').update(ip + '|' + String(body.device || body.model || '')).digest('hex').slice(0, 12));
+    const device = String(body.device || body.model || 'Android').slice(0, 48);
+    const osName = String(body.os || ('Android API ' + (body.sdk_int || '?'))).slice(0, 28);
+    const locale = String(body.locale || body.lang || 'pt').slice(0, 16);
+    const versionCode = parseInt(body.versionCode || body.version_code || '3', 10) || 3;
+    const patchVersion = parseInt(body.patchVersion || body.patch_version || '1', 10) || 1;
+    const ev = String(body.event || 'heartbeat').slice(0, 32);
+
+    if (!store.miside) store.miside = createDefaultMisideStore();
+    const ms = store.miside;
+    const dKey = dayKey(now);
+    if (!ms.daily[dKey]) {
+      ms.daily[dKey] = { sessions: 0, uniqueUsers: [], peakOnline: 0, otaUpdates: 0 };
+    }
+    const dayBucket = ms.daily[dKey];
+
+    let onlineEntry = misideOnline.get(deviceId);
+    if (!onlineEntry) {
+      onlineEntry = {
+        deviceId,
+        device,
+        os: osName,
+        locale,
+        versionCode,
+        patchVersion,
+        ip: maskIp(ip),
+        firstConnectedAt: now,
+        lastPingAt: now
+      };
+      misideOnline.set(deviceId, onlineEntry);
+    } else {
+      onlineEntry.lastPingAt = now;
+      onlineEntry.locale = locale;
+      onlineEntry.versionCode = versionCode;
+      onlineEntry.patchVersion = patchVersion;
+      onlineEntry.device = device;
+      onlineEntry.os = osName;
+    }
+
+    if (misideOnline.size > ms.totals.peakOnline) {
+      ms.totals.peakOnline = misideOnline.size;
+      ms.totals.peakOnlineAt = now;
+    }
+    if (misideOnline.size > dayBucket.peakOnline) {
+      dayBucket.peakOnline = misideOnline.size;
+    }
+
+    let userRec = ms.users[deviceId];
+    if (!userRec) {
+      userRec = {
+        deviceId,
+        device,
+        os: osName,
+        locale,
+        versionCode,
+        patchVersion,
+        firstSeen: now,
+        lastSeen: now,
+        sessions: 0,
+        ip: maskIp(ip)
+      };
+      ms.users[deviceId] = userRec;
+    }
+    userRec.lastSeen = now;
+    userRec.locale = locale;
+    userRec.versionCode = versionCode;
+    userRec.patchVersion = patchVersion;
+    userRec.device = device;
+    userRec.os = osName;
+    pushUnique(dayBucket.uniqueUsers, deviceId);
+
+    function pushMsEvent(type, detail) {
+      ms.recentEvents.unshift({ ts: now, type, detail });
+      if (ms.recentEvents.length > 150) ms.recentEvents.length = 150;
+    }
+
+    if (ev === 'app_open' || ev === 'open') {
+      ms.totals.sessions += 1;
+      userRec.sessions += 1;
+      dayBucket.sessions += 1;
+      pushMsEvent('Acesso', `${device} (${deviceId.slice(0, 8)}) • ${locale} • v${versionCode} p${patchVersion}`);
+    } else if (ev === 'patch_ok' || ev === 'ota_applied') {
+      ms.totals.otaUpdates += 1;
+      dayBucket.otaUpdates += 1;
+      pushMsEvent('Patch OTA', `${device} aplicou Patch v${patchVersion}`);
+    } else if (ev === 'apk_update_start' || ev === 'apk_update_ready') {
+      ms.totals.apkUpdates = (ms.totals.apkUpdates || 0) + 1;
+      pushMsEvent('APK Update', `${device}: ${ev} (${body.details || ''})`);
+    } else if (ev === 'lang_selected' || ev === 'lang_change') {
+      pushMsEvent('Idioma', `${device} trocou idioma para ${body.details || locale}`);
+    } else if (ev === 'push_shown') {
+      pushMsEvent('Push', `${device} recebeu push ${body.details || ''}`);
+    } else if (ev === 'popup_open') {
+      pushMsEvent('Popup', `${device} abriu popup DeveSerBug`);
+    }
+
+    markDirty();
+    sendJson(res, 200, {
+      ok: true,
+      misideOnline: misideOnline.size,
+      push: ms.latestPush || null
+    });
+    return;
+  }
+
+  // 2E. Manifesto OTA & Push dinamico do MiSide
+  if (pathname === '/api/miside/manifest' && req.method === 'GET') {
+    if (!store.miside) store.miside = createDefaultMisideStore();
+    const ms = store.miside;
+    const cfg = Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {});
+    const lp = ms.latestPush;
+    sendJson(res, 200, {
+      app: 'miside_mod',
+      patch_version: cfg.patch_version,
+      version_name: cfg.version_name,
+      patch_url: cfg.patch_url,
+      patch_sha256: cfg.patch_sha256,
+      changelog: cfg.changelog,
+      cumulative: true,
+      apk_version_code: cfg.apk_version_code,
+      apk_version_name: cfg.apk_version_name,
+      apk_url: cfg.apk_url,
+      apk_sha256: cfg.apk_sha256,
+      apk_changelog: cfg.apk_changelog,
+      apk_mandatory: !!cfg.apk_mandatory,
+      push_id: lp ? lp.id : '',
+      push_title: lp ? lp.title : '',
+      push_body: lp ? lp.body : '',
+      push_url: lp ? (lp.url || '') : '',
+      telegram_url: 'https://t.me/hentaigamestranslated'
+    });
+    return;
+  }
+
+  // 2F. Painel Web Admin dedicado do MiSide (/miside-admin ou /miside)
+  if (pathname === '/miside-admin' || pathname === '/miside-admin/' || pathname === '/miside' || pathname === '/painel-miside') {
+    try {
+      const html = fs.readFileSync(MISIDE_ADMIN_HTML_FILE, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
+    } catch (err) {
+      sendJson(res, 500, { error: 'miside_admin.html nao encontrado' });
+    }
+    return;
+  }
+
   // 3. Painel Web Admin (/admin ou /dashboard)
   if (pathname === '/admin' || pathname === '/admin/' || pathname === '/dashboard') {
     try {
@@ -1030,6 +1220,119 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/admin/rec/reset' && req.method === 'POST') {
       store.rec = createDefaultRecStore();
       recOnline.clear();
+      saveStoreNow();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/stats' && req.method === 'GET') {
+      if (!store.miside) store.miside = createDefaultMisideStore();
+      const ms = store.miside;
+      const now = Date.now();
+      for (const [did, p] of misideOnline.entries()) {
+        if (now - p.lastPingAt > MISIDE_ONLINE_TTL_MS) misideOnline.delete(did);
+      }
+      const onlineList = Array.from(misideOnline.values()).sort((a, b) => b.lastPingAt - a.lastPingAt);
+      const usersArr = Object.values(ms.users);
+      const locales = {};
+      const patchVersions = {};
+      for (const u of usersArr) {
+        const loc = u.locale || 'pt';
+        locales[loc] = (locales[loc] || 0) + 1;
+        const pv = String(u.patchVersion || 1);
+        patchVersions[pv] = (patchVersions[pv] || 0) + 1;
+      }
+      const daily = Object.entries(ms.daily)
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .slice(0, 30)
+        .map(([date, b]) => ({
+          date,
+          sessions: b.sessions || 0,
+          uniqueCount: (b.uniqueUsers || []).length,
+          peakOnline: b.peakOnline || 0,
+          otaUpdates: b.otaUpdates || 0
+        }));
+      const recentUsers = usersArr
+        .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
+        .slice(0, 80);
+      sendJson(res, 200, {
+        onlineCount: onlineList.length,
+        onlinePlayers: onlineList,
+        totals: ms.totals,
+        uniqueUsersCount: usersArr.length,
+        locales,
+        patchVersions,
+        daily,
+        recentUsers,
+        recentEvents: (ms.recentEvents || []).slice(0, 80),
+        latestPush: ms.latestPush || null,
+        otaConfig: Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {})
+      });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/push' && req.method === 'POST') {
+      if (!store.miside) store.miside = createDefaultMisideStore();
+      const body = await readJsonBody(req);
+      if (body.clear) {
+        store.miside.latestPush = null;
+        saveStoreNow();
+        sendJson(res, 200, { ok: true, push: null });
+        return;
+      }
+      const title = String(body.title || 'MiSide PT-BR/ES • Aviso').trim().slice(0, 64);
+      const message = String(body.body || '').trim().slice(0, 240);
+      const url = String(body.url || '').trim().slice(0, 256);
+      if (!message) {
+        sendJson(res, 400, { ok: false, error: 'Mensagem vazia.' });
+        return;
+      }
+      const pushObj = {
+        id: 'ms_push_' + Date.now(),
+        title: title || 'MiSide PT-BR/ES • Aviso',
+        body: message,
+        url,
+        ts: Date.now()
+      };
+      store.miside.latestPush = pushObj;
+      if (!Array.isArray(store.miside.recentEvents)) store.miside.recentEvents = [];
+      store.miside.recentEvents.unshift({ ts: pushObj.ts, type: 'Push App', detail: `${pushObj.title}: ${pushObj.body}` });
+      if (store.miside.recentEvents.length > 150) store.miside.recentEvents.length = 150;
+      saveStoreNow();
+      sendJson(res, 200, { ok: true, push: pushObj });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/ota' && req.method === 'POST') {
+      if (!store.miside) store.miside = createDefaultMisideStore();
+      const body = await readJsonBody(req);
+      const cur = Object.assign({}, createDefaultMisideStore().otaConfig, store.miside.otaConfig || {});
+      cur.patch_version = parseInt(body.patch_version || cur.patch_version, 10) || cur.patch_version;
+      cur.version_name = String(body.version_name || cur.version_name).trim().slice(0, 48);
+      cur.patch_url = String(body.patch_url !== undefined ? body.patch_url : cur.patch_url).trim().slice(0, 512);
+      cur.patch_sha256 = String(body.patch_sha256 !== undefined ? body.patch_sha256 : cur.patch_sha256).trim().slice(0, 128);
+      cur.changelog = String(body.changelog !== undefined ? body.changelog : cur.changelog).trim().slice(0, 400);
+      cur.apk_version_code = parseInt(body.apk_version_code || cur.apk_version_code, 10) || cur.apk_version_code;
+      cur.apk_version_name = String(body.apk_version_name !== undefined ? body.apk_version_name : cur.apk_version_name).trim().slice(0, 48);
+      cur.apk_url = String(body.apk_url !== undefined ? body.apk_url : cur.apk_url).trim().slice(0, 512);
+      cur.apk_sha256 = String(body.apk_sha256 !== undefined ? body.apk_sha256 : cur.apk_sha256).trim().slice(0, 128);
+      cur.apk_changelog = String(body.apk_changelog !== undefined ? body.apk_changelog : cur.apk_changelog).trim().slice(0, 400);
+      cur.apk_mandatory = !!body.apk_mandatory;
+      store.miside.otaConfig = cur;
+      if (!Array.isArray(store.miside.recentEvents)) store.miside.recentEvents = [];
+      store.miside.recentEvents.unshift({
+        ts: Date.now(),
+        type: 'OTA Config',
+        detail: `Patch v${cur.patch_version} | APK v${cur.apk_version_code} (${cur.apk_version_name}) atualizado`
+      });
+      saveStoreNow();
+      sendJson(res, 200, { ok: true, otaConfig: cur });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/reset' && req.method === 'POST') {
+      store.miside = createDefaultMisideStore();
+      misideOnline.clear();
       saveStoreNow();
       sendJson(res, 200, { ok: true });
       return;
