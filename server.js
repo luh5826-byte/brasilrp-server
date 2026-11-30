@@ -1,4 +1,5 @@
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -7,6 +8,8 @@ const { WebSocketServer } = require('ws');
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const MAX_PLAYERS = parseInt(process.env.MAX_PLAYERS || '64', 10);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'brasilrp2026';
+const GH_BACKUP_TOKEN = (process.env.GH_BACKUP_TOKEN || '').trim();
+const GH_BACKUP_REPO = (process.env.GH_BACKUP_REPO || 'luh5826-byte/brasilrp-data').trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const ADMIN_HTML_FILE = path.join(__dirname, 'admin.html');
@@ -147,6 +150,7 @@ function saveStoreNow() {
     fs.writeFileSync(tmpFile, JSON.stringify(store), 'utf8');
     fs.renameSync(tmpFile, STATS_FILE);
     storeDirty = false;
+    ghDirty = true;
   } catch (err) {
     console.error('[BrasilRP Server] Falha ao salvar stats.json:', err.message);
   }
@@ -154,12 +158,190 @@ function saveStoreNow() {
 
 function markDirty() {
   storeDirty = true;
+  ghDirty = true;
+}
+
+// --- Backup Persistente no GitHub Privado (sobrevive a deploys/reinicios do Render) ---
+let ghDirty = false;
+let ghSyncInFlight = false;
+const ghShaCache = new Map();
+const ghSaveQueue = new Set();
+const ghSyncStatus = {
+  enabled: !!GH_BACKUP_TOKEN,
+  repo: GH_BACKUP_REPO,
+  lastPushAt: 0,
+  lastRestoreAt: 0,
+  lastError: ''
+};
+
+function ghApiRequest(method, apiPath, bodyObj = null) {
+  return new Promise((resolve, reject) => {
+    if (!GH_BACKUP_TOKEN) return reject(new Error('GH_BACKUP_TOKEN ausente'));
+    const bodyStr = bodyObj ? JSON.stringify(bodyObj) : null;
+    const req = https.request({
+      hostname: 'api.github.com',
+      path: apiPath,
+      method,
+      timeout: 15000,
+      headers: {
+        'Authorization': `token ${GH_BACKUP_TOKEN}`,
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': 'BrasilRP-Backup',
+        ...(bodyStr ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bodyStr) } : {})
+      }
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        let parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : null; } catch (_) {}
+        resolve({ status: res.statusCode, data: parsed, raw });
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(new Error('GitHub API timeout')); });
+    if (bodyStr) req.write(bodyStr);
+    req.end();
+  });
+}
+
+async function ghGetFile(relPath) {
+  const r = await ghApiRequest('GET', `/repos/${GH_BACKUP_REPO}/contents/${relPath}`);
+  if (r.status === 404) return null;
+  if (r.status !== 200 || !r.data) throw new Error(`GitHub GET ${relPath} HTTP ${r.status}`);
+  if (r.data.sha) ghShaCache.set(relPath, r.data.sha);
+  const contentStr = r.data.content
+    ? Buffer.from(String(r.data.content).replace(/\n/g, ''), 'base64').toString('utf8')
+    : '';
+  return { sha: r.data.sha, contentStr };
+}
+
+async function ghPutFile(relPath, contentStr, message) {
+  let sha = ghShaCache.get(relPath);
+  if (!sha) {
+    const existing = await ghGetFile(relPath).catch(() => null);
+    if (existing && existing.sha) sha = existing.sha;
+  }
+  const payload = {
+    message,
+    content: Buffer.from(contentStr, 'utf8').toString('base64'),
+    ...(sha ? { sha } : {})
+  };
+  let r = await ghApiRequest('PUT', `/repos/${GH_BACKUP_REPO}/contents/${relPath}`, payload);
+  if (r.status === 409) {
+    ghShaCache.delete(relPath);
+    const existing = await ghGetFile(relPath).catch(() => null);
+    if (existing && existing.sha) payload.sha = existing.sha;
+    r = await ghApiRequest('PUT', `/repos/${GH_BACKUP_REPO}/contents/${relPath}`, payload);
+  }
+  if (r.status !== 200 && r.status !== 201) {
+    throw new Error(`GitHub PUT ${relPath} HTTP ${r.status}`);
+  }
+  if (r.data && r.data.content && r.data.content.sha) {
+    ghShaCache.set(relPath, r.data.content.sha);
+  }
+}
+
+function mergeParsedIntoStore(parsed) {
+  if (!parsed || typeof parsed !== 'object') return;
+  const def = createDefaultStore();
+  store = Object.assign(def, parsed);
+  store.totals = Object.assign(def.totals, parsed.totals || {});
+  store.rec = Object.assign(createDefaultRecStore(), parsed.rec || {});
+  store.rec.totals = Object.assign(createDefaultRecStore().totals, (parsed.rec && parsed.rec.totals) || {});
+  store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
+  store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
+  store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
+  if ((store.miside.otaConfig.apk_version_code || 0) < 7) {
+    const defOta = createDefaultMisideStore().otaConfig;
+    store.miside.otaConfig.apk_version_code = defOta.apk_version_code;
+    store.miside.otaConfig.apk_version_name = defOta.apk_version_name;
+    store.miside.otaConfig.apk_url = defOta.apk_url;
+    store.miside.otaConfig.apk_sha256 = defOta.apk_sha256;
+    store.miside.otaConfig.apk_changelog = defOta.apk_changelog;
+  }
+  if (!Array.isArray(store.miside.bonuses)) store.miside.bonuses = [];
+  if (!store.miside.accounts || typeof store.miside.accounts !== 'object') store.miside.accounts = {};
+  if (!store.miside.cloudSaves || typeof store.miside.cloudSaves !== 'object') store.miside.cloudSaves = {};
+  if (!Array.isArray(store.miside.commands)) store.miside.commands = [];
+}
+
+async function restoreFromGithub() {
+  if (!GH_BACKUP_TOKEN) return;
+  try {
+    const f = await ghGetFile('stats.json');
+    if (f && f.contentStr) {
+      const parsed = JSON.parse(f.contentStr);
+      const liveMisideUsers = (store.miside && store.miside.users) || {};
+      mergeParsedIntoStore(parsed);
+      Object.assign(store.miside.users, liveMisideUsers);
+      saveStoreNow();
+      ghDirty = false;
+    }
+    const dirRes = await ghApiRequest('GET', `/repos/${GH_BACKUP_REPO}/contents/miside_saves`);
+    if (dirRes.status === 200 && Array.isArray(dirRes.data)) {
+      const savesDir = path.join(DATA_DIR, 'miside_saves');
+      if (!fs.existsSync(savesDir)) fs.mkdirSync(savesDir, { recursive: true });
+      for (const item of dirRes.data) {
+        if (!item || item.type !== 'file' || !String(item.name).endsWith('.json')) continue;
+        ghShaCache.set(`miside_saves/${item.name}`, item.sha);
+        const localFile = path.join(savesDir, item.name);
+        if (!fs.existsSync(localFile)) {
+          const sf = await ghGetFile(`miside_saves/${item.name}`).catch(() => null);
+          if (sf && sf.contentStr) fs.writeFileSync(localFile, sf.contentStr, 'utf8');
+        }
+      }
+    }
+    ghSyncStatus.lastRestoreAt = Date.now();
+    ghSyncStatus.lastError = '';
+    console.log(`[BrasilRP Backup] Restaurado de ${GH_BACKUP_REPO}: ${Object.keys(store.miside.users || {}).length} dispositivos MiSide.`);
+  } catch (err) {
+    ghSyncStatus.lastError = err.message;
+    console.error('[BrasilRP Backup] Erro ao restaurar do GitHub:', err.message);
+  }
+}
+
+async function syncToGithubNow(force = false) {
+  if (!GH_BACKUP_TOKEN) return { ok: false, error: 'GH_BACKUP_TOKEN nao configurado' };
+  if (ghSyncInFlight) return { ok: false, error: 'Sync em andamento' };
+  if (!force && !ghDirty && ghSaveQueue.size === 0) return { ok: true, skipped: true };
+  ghSyncInFlight = true;
+  try {
+    if (force || ghDirty) {
+      await ghPutFile('stats.json', JSON.stringify(store), 'chore: auto-backup stats.json');
+      ghDirty = false;
+    }
+    const pendingSaves = Array.from(ghSaveQueue);
+    for (const fn of pendingSaves) {
+      const p = path.join(DATA_DIR, 'miside_saves', fn);
+      if (fs.existsSync(p)) {
+        await ghPutFile(`miside_saves/${fn}`, fs.readFileSync(p, 'utf8'), `chore: backup cloud save ${fn}`);
+      }
+      ghSaveQueue.delete(fn);
+    }
+    ghSyncStatus.lastPushAt = Date.now();
+    ghSyncStatus.lastError = '';
+    return { ok: true, lastPushAt: ghSyncStatus.lastPushAt };
+  } catch (err) {
+    ghSyncStatus.lastError = err.message;
+    console.error('[BrasilRP Backup] Erro no sync GitHub:', err.message);
+    return { ok: false, error: err.message };
+  } finally {
+    ghSyncInFlight = false;
+  }
 }
 
 loadStore();
+restoreFromGithub();
 setInterval(() => {
   if (storeDirty) saveStoreNow();
 }, 10000);
+setInterval(() => {
+  if (GH_BACKUP_TOKEN && (ghDirty || ghSaveQueue.size > 0)) {
+    syncToGithubNow(false);
+  }
+}, 25000);
 
 process.on('SIGTERM', () => { saveStoreNow(); process.exit(0); });
 process.on('SIGINT', () => { saveStoreNow(); process.exit(0); });
@@ -1202,12 +1384,14 @@ const server = http.createServer(async (req, res) => {
     try {
       const savesDir = path.join(DATA_DIR, 'miside_saves');
       if (!fs.existsSync(savesDir)) fs.mkdirSync(savesDir, { recursive: true });
-      const saveFile = path.join(savesDir, accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json');
+      const saveName = accountCode.replace(/[^A-Z0-9_-]/g, '') + '.json';
+      const saveFile = path.join(savesDir, saveName);
       const prevMeta = ms.cloudSaves && ms.cloudSaves[accountCode];
       const isValidScene = (s) => !!s && !['SceneMenu', 'SceneAihasto', 'SceneLoading'].includes(s);
       const effectiveScene = isValidScene(sceneName) ? sceneName : ((prevMeta && isValidScene(prevMeta.sceneName)) ? prevMeta.sceneName : '');
       const payload = { accountCode, deviceId, sceneName: effectiveScene, saveHash, saveZipB64, updatedAt: now };
       fs.writeFileSync(saveFile, JSON.stringify(payload), 'utf8');
+      ghSaveQueue.add(saveName);
       ms.cloudSaves[accountCode] = {
         accountCode,
         deviceId,
@@ -1511,7 +1695,38 @@ const server = http.createServer(async (req, res) => {
         commands: (ms.commands || []).slice(0, 20),
         accountsCount: Object.keys(ms.accounts || {}).length,
         cloudSaves: Object.values(ms.cloudSaves || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 50),
-        otaConfig: Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {})
+        otaConfig: Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {}),
+        backupStatus: ghSyncStatus
+      });
+      return;
+    }
+
+    if (pathname === '/api/admin/backup/sync' && req.method === 'POST') {
+      saveStoreNow();
+      const resSync = await syncToGithubNow(true);
+      sendJson(res, resSync.ok ? 200 : 400, Object.assign({ backupStatus: ghSyncStatus }, resSync));
+      return;
+    }
+
+    if (pathname === '/api/admin/backup/export' && req.method === 'GET') {
+      sendJson(res, 200, { ok: true, exportedAt: Date.now(), store });
+      return;
+    }
+
+    if (pathname === '/api/admin/backup/import' && req.method === 'POST') {
+      const body = await readJsonBody(req, 6 * 1024 * 1024);
+      const incoming = (body && body.store && typeof body.store === 'object') ? body.store : body;
+      if (!incoming || typeof incoming !== 'object' || (!incoming.miside && !incoming.users && !incoming.rec)) {
+        sendJson(res, 400, { ok: false, error: 'JSON de backup invalido.' });
+        return;
+      }
+      mergeParsedIntoStore(incoming);
+      saveStoreNow();
+      syncToGithubNow(true);
+      sendJson(res, 200, {
+        ok: true,
+        misideUsers: Object.keys((store.miside && store.miside.users) || {}).length,
+        misideAccounts: Object.keys((store.miside && store.miside.accounts) || {}).length
       });
       return;
     }

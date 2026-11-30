@@ -258,6 +258,20 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <h2>Persistência & Backup dos Dados</h2>
+        <div id="backupBadge" class="msg" style="margin-bottom:10px;">Carregando status do backup...</div>
+        <div class="actions">
+          <button class="btn" onclick="syncBackupNow()">Sincronizar Backup Agora</button>
+          <button class="btn secondary" onclick="exportBackup()">Exportar Backup (.json)</button>
+          <label class="btn secondary" style="display:inline-flex;align-items:center;cursor:pointer;">
+            Importar Backup (.json)
+            <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" onchange="importBackup(this)" />
+          </label>
+        </div>
+        <div id="backupMsg" class="msg" style="margin-top:8px;"></div>
+      </div>
     </div>
   </div>
 
@@ -365,6 +379,14 @@
         <td><b>${e.type}</b></td>
         <td>${e.detail}</td>
       </tr>`).join('');
+
+      const bs = d.backupStatus || {};
+      const bb = document.getElementById('backupBadge');
+      if (bb) {
+        bb.innerHTML = bs.enabled
+          ? `<span class="badge ok">🟢 Backup GitHub Ativo (${bs.repo || 'brasilrp-data'})</span> Último envio: ${fmtTime(bs.lastPushAt)} | Restaurado: ${fmtTime(bs.lastRestoreAt)}${bs.lastError ? ' | Erro: ' + bs.lastError : ''}`
+          : `<span class="badge" style="background:rgba(255,193,7,0.18);color:#ffd54f;border-color:rgba(255,193,7,0.4);">🟡 Aguardando GH_BACKUP_TOKEN no Render</span> Configure a variável <code>GH_BACKUP_TOKEN</code> no painel do Render para não perder dispositivos ao atualizar.`;
+      }
 
       const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const bl = document.getElementById('bonusList');
@@ -485,6 +507,47 @@
       if (!confirm('Zerar todas as estatísticas do MiSide?')) return;
       await api('/api/admin/miside/reset', { method: 'POST', body: '{}' });
       loadStats(true);
+    }
+
+    async function syncBackupNow() {
+      document.getElementById('backupMsg').textContent = 'Sincronizando com o GitHub...';
+      const r = await api('/api/admin/backup/sync', { method: 'POST', body: '{}' });
+      document.getElementById('backupMsg').textContent = r.ok
+        ? 'Backup salvo no repositório privado com sucesso!'
+        : ('Erro: ' + (r.error || 'Falha'));
+      loadStats(false);
+    }
+
+    async function exportBackup() {
+      const r = await api('/api/admin/backup/export');
+      if (!r || !r.store) {
+        document.getElementById('backupMsg').textContent = 'Erro ao exportar backup.';
+        return;
+      }
+      const blob = new Blob([JSON.stringify(r.store, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'brasilrp_backup_' + new Date().toISOString().slice(0, 10) + '.json';
+      a.click();
+      document.getElementById('backupMsg').textContent = 'Backup exportado!';
+    }
+
+    async function importBackup(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const r = await api('/api/admin/backup/import', { method: 'POST', body: JSON.stringify({ store: parsed.store || parsed }) });
+        document.getElementById('backupMsg').textContent = r.ok
+          ? `Backup restaurado! (${r.misideUsers} dispositivos, ${r.misideAccounts} contas)`
+          : ('Erro: ' + (r.error || 'Falha'));
+        loadStats(true);
+      } catch (e) {
+        document.getElementById('backupMsg').textContent = 'Arquivo JSON inválido.';
+      } finally {
+        input.value = '';
+      }
     }
 
     if (token) showDash();
