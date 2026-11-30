@@ -158,6 +158,28 @@
       </div>
 
       <div class="card">
+        <h2>Enviar Bônus de Moedas (Tamagotchi)</h2>
+        <div class="grid-2" style="gap:10px;">
+          <div>
+            <label>Alvo (ALL para todos ou ID do dispositivo)</label>
+            <input id="bonusTarget" value="ALL" placeholder="ALL ou clique em um ID abaixo" />
+          </div>
+          <div>
+            <label>Quantidade de Moedas</label>
+            <input id="bonusAmount" type="number" value="500" min="1" max="999999" />
+          </div>
+        </div>
+        <label>Motivo / Mensagem no Jogo (opcional)</label>
+        <input id="bonusReason" placeholder="Ex: Bônus especial DeveSerBug!" />
+        <div class="row">
+          <button class="btn" onclick="sendBonus(false)">Enviar Bônus Agora</button>
+          <button class="btn danger" onclick="sendBonus(true)">Limpar Bônus Ativos</button>
+        </div>
+        <div id="bonusStatus" class="msg"></div>
+        <div id="bonusList" class="msg" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
         <h2>Dispositivos Conectados &amp; Histórico (ID, Modelo, Idioma, Versões)</h2>
         <div class="table-wrap">
           <table>
@@ -277,7 +299,7 @@
         const isOn = onlineIds.has(u.deviceId);
         return `<tr>
           <td><span class="pill ${isOn ? 'on' : 'off'}">${isOn ? 'ONLINE' : 'OFF'}</span></td>
-          <td><code>${u.deviceId}</code></td>
+          <td><code style="cursor:pointer;text-decoration:underline;" title="Clique para selecionar no Bônus" onclick="document.getElementById('bonusTarget').value='${u.deviceId}'">${u.deviceId}</code></td>
           <td>${u.device || '-'}</td>
           <td>${u.os || '-'}</td>
           <td>${u.locale || '-'}</td>
@@ -294,6 +316,25 @@
         <td><b>${e.type}</b></td>
         <td>${e.detail}</td>
       </tr>`).join('');
+
+      const bl = document.getElementById('bonusList');
+      const bonuses = d.bonuses || [];
+      bl.innerHTML = bonuses.length
+        ? '<b>Bônus na fila:</b> ' + bonuses.map(b => `[${b.id}] +${b.amount} moedas → ${b.targetDeviceId} (${(b.claimedBy || []).length} resgates)`).join(' | ')
+        : 'Nenhum bônus ativo na fila.';
+    }
+
+    async function sendBonus(clear) {
+      const payload = clear ? { clear: true } : {
+        targetDeviceId: (document.getElementById('bonusTarget').value || 'ALL').trim(),
+        amount: parseInt(document.getElementById('bonusAmount').value, 10) || 0,
+        reason: document.getElementById('bonusReason').value.trim()
+      };
+      const r = await api('/api/admin/miside/bonus', { method: 'POST', body: JSON.stringify(payload) });
+      document.getElementById('bonusStatus').textContent = r.ok
+        ? (clear ? 'Fila de bônus limpa.' : 'Bônus enfileirado! ID: ' + r.bonus.id + ' (+' + r.bonus.amount + ' moedas)')
+        : (r.error || 'Erro ao enviar bônus');
+      loadStats(false);
     }
 
     async function sendPush(clear) {

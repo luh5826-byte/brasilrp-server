@@ -41,6 +41,7 @@ function createDefaultMisideStore() {
     daily: {},
     recentEvents: [],
     latestPush: null,
+    bonuses: [],
     otaConfig: {
       patch_version: 1,
       version_name: '1.0.3-ptbr-es-p1',
@@ -117,6 +118,7 @@ function loadStore() {
       store.miside = Object.assign(createDefaultMisideStore(), parsed.miside || {});
       store.miside.totals = Object.assign(createDefaultMisideStore().totals, (parsed.miside && parsed.miside.totals) || {});
       store.miside.otaConfig = Object.assign(createDefaultMisideStore().otaConfig, (parsed.miside && parsed.miside.otaConfig) || {});
+      if (!Array.isArray(store.miside.bonuses)) store.miside.bonuses = [];
       console.log('[BrasilRP Server] Estatisticas carregadas de', STATS_FILE);
     }
   } catch (err) {
@@ -1045,13 +1047,32 @@ const server = http.createServer(async (req, res) => {
       pushMsEvent('Push', `${device} recebeu push ${body.details || ''}`);
     } else if (ev === 'popup_open') {
       pushMsEvent('Popup', `${device} abriu popup DeveSerBug`);
+    } else if (ev === 'bonus_claimed') {
+      const bid = String(body.bonusId || body.details || '').split(':')[0].trim();
+      if (Array.isArray(ms.bonuses) && bid) {
+        const b = ms.bonuses.find(x => x.id === bid);
+        if (b && !b.claimedBy.includes(deviceId)) b.claimedBy.push(deviceId);
+      }
+      pushMsEvent('Bônus', `${device} resgatou bônus ${body.details || ''}`);
+    }
+
+    let pendingBonus = null;
+    if (Array.isArray(ms.bonuses)) {
+      const found = ms.bonuses.find(b =>
+        (b.targetDeviceId === 'ALL' || b.targetDeviceId === deviceId) &&
+        !b.claimedBy.includes(deviceId)
+      );
+      if (found) {
+        pendingBonus = { id: found.id, amount: found.amount, reason: found.reason };
+      }
     }
 
     markDirty();
     sendJson(res, 200, {
       ok: true,
       misideOnline: misideOnline.size,
-      push: ms.latestPush || null
+      push: ms.latestPush || null,
+      pendingBonus
     });
     return;
   }
@@ -1266,8 +1287,47 @@ const server = http.createServer(async (req, res) => {
         recentUsers,
         recentEvents: (ms.recentEvents || []).slice(0, 80),
         latestPush: ms.latestPush || null,
+        bonuses: (ms.bonuses || []).slice(0, 20),
         otaConfig: Object.assign({}, createDefaultMisideStore().otaConfig, ms.otaConfig || {})
       });
+      return;
+    }
+
+    if (pathname === '/api/admin/miside/bonus' && req.method === 'POST') {
+      if (!store.miside) store.miside = createDefaultMisideStore();
+      if (!Array.isArray(store.miside.bonuses)) store.miside.bonuses = [];
+      const body = await readJsonBody(req);
+      if (body.clear) {
+        store.miside.bonuses = [];
+        saveStoreNow();
+        sendJson(res, 200, { ok: true, bonuses: [] });
+        return;
+      }
+      const amount = parseInt(body.amount || '0', 10);
+      if (!amount || amount <= 0 || amount > 1000000) {
+        sendJson(res, 400, { ok: false, error: 'Quantidade de moedas inválida (1 a 1000000).' });
+        return;
+      }
+      const targetDeviceId = String(body.targetDeviceId || 'ALL').trim().slice(0, 64) || 'ALL';
+      const reason = String(body.reason || 'Bônus enviado pelo painel!').trim().slice(0, 120);
+      const bonusObj = {
+        id: 'ms_bonus_' + Date.now(),
+        targetDeviceId,
+        amount,
+        reason,
+        ts: Date.now(),
+        claimedBy: []
+      };
+      store.miside.bonuses.unshift(bonusObj);
+      if (store.miside.bonuses.length > 50) store.miside.bonuses.length = 50;
+      if (!Array.isArray(store.miside.recentEvents)) store.miside.recentEvents = [];
+      store.miside.recentEvents.unshift({
+        ts: bonusObj.ts,
+        type: 'Bônus Enviado',
+        detail: `+${amount} moedas -> ${targetDeviceId} (${reason})`
+      });
+      saveStoreNow();
+      sendJson(res, 200, { ok: true, bonus: bonusObj });
       return;
     }
 
