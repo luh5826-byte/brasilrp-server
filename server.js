@@ -104,6 +104,7 @@ function createDefaultStore() {
     crashReports: [],   // [{ ts, deviceId, playerName, appVersion, device, os, gpu, ramGb, cpuCores, screen, network, cause, reason, stack, context }]
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
+    bonuses: [],        // [{ id, targetDeviceId, amount, xp, reason, ts, claimedBy, seenDetails }]
     rec: createDefaultRecStore(),
     miside: createDefaultMisideStore()
   };
@@ -764,7 +765,8 @@ function buildAdminDashboardData() {
     recentChats: store.recentChats.slice(0, 60),
     recentEvents: store.recentEvents.slice(0, 80),
     crashReports: (store.crashReports || []).slice(0, 100),
-    latestPush: store.latestPush || null
+    latestPush: store.latestPush || null,
+    bonuses: (store.bonuses || []).slice(0, 25)
   };
 }
 
@@ -807,9 +809,37 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 1B. Endpoint leve de Push para o jogo Brasil RP (fallback HTTP)
+  // 1B. Endpoint leve de Push + Bonus pendentes para o jogo Brasil RP
   if (pathname === '/api/push' && req.method === 'GET') {
-    sendJson(res, 200, { ok: true, push: store.latestPush || null });
+    const devId = String(urlObj.searchParams.get('deviceId') || '').trim();
+    const pendingBonuses = (store.bonuses || []).filter((b) => {
+      if (!b) return false;
+      const matchTarget = (b.targetDeviceId === 'ALL' || (devId && b.targetDeviceId === devId));
+      const alreadyClaimed = devId && Array.isArray(b.claimedBy) && b.claimedBy.includes(devId);
+      return matchTarget && !alreadyClaimed;
+    });
+    sendJson(res, 200, { ok: true, push: store.latestPush || null, bonuses: pendingBonuses });
+    return;
+  }
+
+  if (pathname === '/api/bonus/claim' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const bonusId = String(body.bonusId || '').trim();
+    const devId = String(body.deviceId || '').trim();
+    const pName = String(body.playerName || '').trim().slice(0, 24);
+    if (!bonusId || !devId) return sendJson(res, 400, { ok: false });
+    if (!Array.isArray(store.bonuses)) store.bonuses = [];
+    const b = store.bonuses.find((x) => x && x.id === bonusId);
+    if (b) {
+      if (!Array.isArray(b.claimedBy)) b.claimedBy = [];
+      if (!b.claimedBy.includes(devId)) {
+        b.claimedBy.push(devId);
+        if (!Array.isArray(b.seenDetails)) b.seenDetails = [];
+        b.seenDetails.push({ deviceId: devId, playerName: pName || devId, ts: Date.now() });
+        saveStoreNow();
+      }
+    }
+    sendJson(res, 200, { ok: true });
     return;
   }
 
@@ -1902,6 +1932,42 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/admin/bonus' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(store.bonuses)) store.bonuses = [];
+      if (body.clear) {
+        store.bonuses = [];
+        saveStoreNow();
+        logEvent('admin', 'Bônus limpos', 'Fila de bônus removida pelo painel', getClientIp(req));
+        sendJson(res, 200, { ok: true, bonuses: [] });
+        return;
+      }
+      const targetDeviceId = String(body.targetDeviceId || 'ALL').trim().slice(0, 64) || 'ALL';
+      const amount = Math.max(0, Math.min(9999999, parseInt(body.amount, 10) || 0));
+      const xp = Math.max(0, Math.min(999999, parseInt(body.xp, 10) || 0));
+      const reason = String(body.reason || 'Bônus especial do Admin!').trim().slice(0, 140);
+      if (amount <= 0 && xp <= 0) {
+        return sendJson(res, 400, { ok: false, error: 'Informe um valor de R$ ou XP maior que 0.' });
+      }
+      const bonusObj = {
+        id: 'brp_bonus_' + Date.now(),
+        targetDeviceId,
+        amount,
+        xp,
+        reason,
+        ts: Date.now(),
+        claimedBy: [],
+        seenDetails: []
+      };
+      store.bonuses.unshift(bonusObj);
+      if (store.bonuses.length > 30) store.bonuses.length = 30;
+      saveStoreNow();
+      broadcast({ type: 'bonus', bonus: bonusObj });
+      logEvent('admin', 'Bônus enviado', `+R$ ${amount} / +${xp} XP -> ${targetDeviceId} (${reason})`, getClientIp(req));
+      sendJson(res, 200, { ok: true, bonus: bonusObj, sentTo: players.size });
+      return;
+    }
+
     if (pathname === '/api/admin/announce' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const text = String(body.text || '').trim().slice(0, 180);
@@ -2019,7 +2085,8 @@ wss.on('connection', (ws, req) => {
     id,
     players: others,
     onlineCount: players.size,
-    latestPush: store.latestPush || null
+    latestPush: store.latestPush || null,
+    bonuses: (store.bonuses || []).slice(0, 10)
   });
 
   broadcast({

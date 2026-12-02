@@ -430,6 +430,44 @@
         <div class="card">
           <div class="card-head">
             <div>
+              <div class="card-title">🎁 Enviar Bônus no Jogo (R$ e XP)</div>
+              <div class="card-sub">Credita dinheiro (R$) e XP automaticamente na conta do jogador (clique no ID de um jogador online para selecionar)</div>
+            </div>
+          </div>
+          <div class="announce-row" style="margin-bottom:6px;flex-wrap:wrap">
+            <input id="bonusTargetInput" class="input" type="text" value="ALL" placeholder="ALL ou BRP-XXXXXX" style="max-width:210px" />
+            <input id="bonusAmountInput" class="input" type="number" value="1000" min="0" max="9999999" placeholder="R$" style="max-width:130px" />
+            <input id="bonusXpInput" class="input" type="number" value="150" min="0" max="999999" placeholder="XP" style="max-width:110px" />
+            <input id="bonusReasonInput" class="input" type="text" maxlength="140" placeholder="Motivo (ex: Bônus especial Brasil RP!)" />
+            <button id="btnSendBonus" class="btn btn-primary">Enviar Bônus</button>
+            <button id="btnClearBonus" class="btn btn-ghost">Limpar Bônus</button>
+          </div>
+          <div id="bonusFeedback" style="font-size:12px;color:var(--muted);margin-bottom:6px"></div>
+          <div id="bonusList" style="font-size:12px;color:var(--muted)"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">🎮 Sistemas Ativos no Jogo <span class="pill pill-green" style="margin-left:6px">v1.0.44 • OTA #108+</span></div>
+              <div class="card-sub">Resumo atualizado das mecânicas em produção via OTA</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px">
+            <span class="pill pill-cyan">🚗 Veículo Único + Guardar/Estacionar</span>
+            <span class="pill pill-green">💰 Economia &amp; Compra de Veículos</span>
+            <span class="pill pill-amber">🔧 Oficina do Bola (Motor/Nitro/Pintura)</span>
+            <span class="pill pill-purple">🎒 Equipamentos RP (Kit/Colete/Taser)</span>
+            <span class="pill pill-cyan">💼 12 Pacotes + 6 Radares + Diárias</span>
+            <span class="pill pill-pink">💃 Garotas do Job (Lexus/Mustang + Programa)</span>
+            <span class="pill pill-green">🧭 GPS Túneis + Mapa Pinça 2 Dedos</span>
+            <span class="pill pill-amber">✨ Gráficos Avançados (AA + Filtro 8x + Sombras 8192px)</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
               <div class="card-title">📢 Enviar Aviso Global no Jogo</div>
               <div class="card-sub">Aparece imediatamente no chat de todos os jogadores online</div>
             </div>
@@ -794,6 +832,39 @@
       } catch (_) {}
     });
 
+    function selectBonusTarget(id) {
+      if ($('bonusTargetInput')) $('bonusTargetInput').value = id;
+      if ($('bonusFeedback')) $('bonusFeedback').textContent = `Alvo selecionado: ${id}`;
+    }
+    window.selectBonusTarget = selectBonusTarget;
+
+    async function sendGameBonus(clear) {
+      const fb = $('bonusFeedback');
+      const payload = clear ? { clear: true } : {
+        targetDeviceId: ($('bonusTargetInput').value || 'ALL').trim(),
+        amount: parseInt($('bonusAmountInput').value, 10) || 0,
+        xp: parseInt($('bonusXpInput').value, 10) || 0,
+        reason: ($('bonusReasonInput').value || '').trim() || 'Bônus especial do Admin!'
+      };
+      try {
+        const r = await api('/api/admin/bonus', { method: 'POST', body: JSON.stringify(payload) });
+        if (r.ok) {
+          fb.textContent = clear
+            ? 'Fila de bônus limpa.'
+            : `Bônus enviado! (+R$ ${payload.amount.toLocaleString('pt-BR')} / +${payload.xp} XP -> ${payload.targetDeviceId}, ${r.sentTo || 0} online agora)`;
+          if (!clear) $('bonusReasonInput').value = '';
+          showToast(clear ? 'Bônus limpos.' : 'Bônus enviado!');
+          fetchStats();
+        } else {
+          fb.textContent = 'Erro: ' + (r.error || 'falha ao enviar bônus');
+        }
+      } catch (e) {
+        fb.textContent = 'Erro de conexão com o servidor.';
+      }
+    }
+    $('btnSendBonus').addEventListener('click', () => sendGameBonus(false));
+    $('btnClearBonus').addEventListener('click', () => sendGameBonus(true));
+
     $('btnResetStats').addEventListener('click', async () => {
       if (!confirm('Tem certeza que deseja zerar todas as estatísticas e histórico?')) return;
       try {
@@ -981,6 +1052,20 @@
         }
       }
 
+      const bonusListEl = $('bonusList');
+      if (bonusListEl) {
+        const bl = d.bonuses || [];
+        bonusListEl.innerHTML = bl.length
+          ? '<b>Bônus ativos na fila:</b><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">' + bl.map((b) => {
+              const cnt = (b.claimedBy || []).length;
+              const badge = cnt > 0
+                ? `<span class="pill pill-green">👁️ Resgatado por ${cnt}</span>`
+                : `<span class="pill pill-amber">⏳ Aguardando</span>`;
+              return `<div>${badge} <b>+R$ ${(b.amount || 0).toLocaleString('pt-BR')} / +${b.xp || 0} XP</b> → <code>${esc(b.targetDeviceId)}</code> <span style="color:var(--muted)">${esc(b.reason || '')}</span></div>`;
+            }).join('') + '</div>'
+          : 'Nenhum bônus ativo na fila.';
+      }
+
       renderBarChart('hourlyChart', d.hourlySeries || [], 'hour');
       renderBarChart('dailyChart', d.dailySeries || [], 'day');
       renderProgressMap('devicesList', d.devices);
@@ -998,7 +1083,7 @@
           <tr>
             <td>
               <b>${esc(p.name)}</b>
-              <div style="font-family:monospace;font-size:11px;color:var(--cyan);font-weight:700">${esc(p.userKey || p.id)}</div>
+              <div style="font-family:monospace;font-size:11px;color:var(--cyan);font-weight:700;cursor:pointer" title="Clique para enviar bônus a este jogador" onclick="selectBonusTarget('${esc(p.userKey || p.id)}')">${esc(p.userKey || p.id)} 🎁</div>
             </td>
             <td>
               ${p.minimized ? '<span class="pill pill-purple">⏸️ Minimizado</span>' : (p.inCar ? '<span class="pill pill-amber">🏎️ Carro</span>' : '<span class="pill pill-cyan">🚶 A pé</span>')}
