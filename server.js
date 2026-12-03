@@ -937,6 +937,46 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 2b. Endpoint de Checkpoint de localização do jogador no mapa (enviado para o servidor/painel)
+  if (pathname === '/api/checkpoint' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const deviceId = String(body.deviceId || '').trim().slice(0, 64);
+    const city = body.city === 'ls' ? 'ls' : 'lc';
+    const x = Number(body.x);
+    const y = Number(body.y);
+    const z = Number(body.z);
+    const yaw = Number(body.yaw) || 0;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) {
+      sendJson(res, 400, { ok: false, error: 'invalid_coords' });
+      return;
+    }
+    const cp = {
+      city,
+      x: Math.round(x * 100) / 100,
+      y: Number.isFinite(y) ? Math.round(y * 100) / 100 : 0,
+      z: Math.round(z * 100) / 100,
+      yaw: Math.round(yaw * 1000) / 1000,
+      inCar: !!body.inCar,
+      carType: String(body.carType || '').slice(0, 32),
+      updatedAt: Date.now()
+    };
+    if (deviceId && store.devicesMap && store.devicesMap[deviceId]) {
+      store.devicesMap[deviceId].checkpoint = cp;
+      store.devicesMap[deviceId].lastCity = city;
+      store.devicesMap[deviceId].lastSeen = cp.updatedAt;
+      scheduleSave();
+    }
+    sendJson(res, 200, { ok: true, checkpoint: cp });
+    return;
+  }
+
+  if (pathname === '/api/checkpoint' && req.method === 'GET') {
+    const deviceId = String(parsed.searchParams.get('deviceId') || '').trim().slice(0, 64);
+    const dev = (deviceId && store.devicesMap) ? store.devicesMap[deviceId] : null;
+    sendJson(res, 200, { ok: true, checkpoint: (dev && dev.checkpoint) || null });
+    return;
+  }
+
   // 2. Endpoint de telemetria e acessos da pagina web / jogo
   if (pathname === '/api/track' && req.method === 'POST') {
     const body = await readJsonBody(req);
