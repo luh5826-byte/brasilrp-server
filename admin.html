@@ -2,14 +2,15 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Brasil RP • Painel de Estatísticas & Servidor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a12" />
+  <title>Brasil RP • Painel ADM Mobile</title>
   <style>
     :root {
       --bg: #070a12;
-      --card: #0f1524;
-      --card-2: #141c30;
-      --border: rgba(255, 255, 255, 0.08);
+      --surface: #0f1524;
+      --surface-2: #151e34;
+      --border: rgba(255, 255, 255, 0.09);
       --text: #eef2ff;
       --muted: #8b98b8;
       --cyan: #00e5ff;
@@ -18,319 +19,413 @@
       --purple: #a855f7;
       --red: #ef4444;
       --pink: #ec4899;
+      --safe-b: env(safe-area-inset-bottom, 0px);
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top right, #111c38 0%, var(--bg) 52%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #111c38 0%, var(--bg) 55%);
       color: var(--text);
       min-height: 100vh;
       line-height: 1.45;
+      padding-bottom: calc(82px + var(--safe-b));
     }
-    button, input { font-family: inherit; }
+    button, input, select { font-family: inherit; }
+    .hidden { display: none !important; }
 
-    /* LOGIN */
+    /* LOGIN MOBILE-FIRST */
     .login-wrap {
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 20px 16px;
     }
     .login-card {
       width: 100%;
-      max-width: 390px;
-      background: var(--card);
+      max-width: 380px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 28px 24px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      border-radius: 22px;
+      padding: 26px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
     }
     .brand-badge {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       padding: 5px 12px;
       border-radius: 999px;
       background: rgba(0, 229, 255, 0.12);
       border: 1px solid rgba(0, 229, 255, 0.35);
       color: var(--cyan);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.4px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
       margin-bottom: 14px;
     }
-    .login-card h1 { font-size: 22px; margin-bottom: 6px; }
-    .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+    .login-card h1 { font-size: 22px; font-weight: 900; margin-bottom: 6px; }
+    .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .login-err { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+
+    /* INPUTS & BUTTONS (TOUCH >= 44px) */
     .input {
       width: 100%;
-      padding: 12px 14px;
+      min-height: 44px;
+      padding: 10px 14px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: #0a0f1c;
       color: var(--text);
       font-size: 15px;
       outline: none;
-      transition: border-color .2s;
     }
     .input:focus { border-color: var(--cyan); }
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 11px 16px;
+      gap: 6px;
+      min-height: 44px;
+      padding: 10px 16px;
       border-radius: 12px;
-      border: none;
-      font-weight: 700;
+      border: 1px solid transparent;
+      font-weight: 800;
       font-size: 14px;
       cursor: pointer;
+      text-decoration: none;
       transition: transform .12s, opacity .15s;
     }
-    .btn:active { transform: scale(0.98); }
-    .btn-primary {
-      background: linear-gradient(135deg, #00e5ff, #2563eb);
-      color: #04101f;
-    }
-    .btn-secondary {
-      background: var(--card-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.16);
-      color: #fca5a5;
-      border: 1px solid rgba(239, 68, 68, 0.35);
-    }
-    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
-    .login-err { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: linear-gradient(135deg, #00e5ff, #2563eb); color: #04101f; }
+    .btn-green { background: linear-gradient(135deg, #22c55e, #15803d); color: #04170b; }
+    .btn-amber { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+    .btn-purple { background: rgba(168, 85, 247, 0.18); color: #e9d5ff; border-color: rgba(168, 85, 247, 0.45); }
+    .btn-sm { min-height: 36px; padding: 6px 11px; font-size: 12px; border-radius: 9px; }
+    .btn-block { width: 100%; }
 
-    /* APP SHELL */
-    .hidden { display: none !important; }
+    /* TOPBAR COMPACTA MOBILE-FIRST */
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: 30;
+      background: rgba(7, 10, 18, 0.92);
       backdrop-filter: blur(12px);
-      background: rgba(7, 10, 18, 0.85);
       border-bottom: 1px solid var(--border);
-      padding: 12px 18px;
+      padding: 10px 14px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
-    .top-left { display: flex; align-items: center; gap: 12px; }
+    .top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .logo-dot {
-      width: 11px; height: 11px; border-radius: 50%;
+      width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
       background: var(--green);
-      box-shadow: 0 0 12px var(--green);
+      box-shadow: 0 0 10px var(--green);
       animation: pulse 1.8s infinite;
     }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-    .top-title { font-weight: 800; font-size: 16px; }
-    .top-sub { font-size: 12px; color: var(--muted); }
-    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-    .container { max-width: 1240px; margin: 0 auto; padding: 18px 16px 40px; }
-
-    /* TABS */
-    .tabs {
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-      padding-bottom: 6px;
-      margin-bottom: 18px;
-      scrollbar-width: none;
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+    .top-title { font-weight: 900; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .icon-btn {
+      width: 38px; height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
     }
-    .tabs::-webkit-scrollbar { display: none; }
-    .tab-btn {
-      padding: 9px 15px;
+
+    /* MAIN CONTAINER */
+    .container {
+      width: 100%;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 14px 12px 24px;
+    }
+
+    /* DESKTOP TOP TABS (hidden on small mobile, shown >= 768px) */
+    .desktop-tabs {
+      display: none;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .dtab-btn {
+      padding: 9px 14px;
       border-radius: 12px;
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       color: var(--muted);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 13px;
       cursor: pointer;
-      white-space: nowrap;
     }
-    .tab-btn.active {
+    .dtab-btn.active {
       background: rgba(0, 229, 255, 0.14);
       border-color: rgba(0, 229, 255, 0.45);
       color: var(--cyan);
     }
 
-    /* GRID & CARDS */
+    /* BOTTOM NAV BAR (MOBILE-FIRST) */
+    .bottom-nav {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 40;
+      background: rgba(10, 14, 26, 0.96);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px calc(6px + var(--safe-b));
+    }
+    .bnav-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 4px 2px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      position: relative;
+    }
+    .bnav-btn .ico { font-size: 19px; line-height: 1.1; }
+    .bnav-btn.active { color: var(--cyan); }
+    .bnav-badge {
+      position: absolute;
+      top: 0; right: 14%;
+      min-width: 17px; height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--green);
+      color: #04170b;
+      font-size: 10px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bnav-badge.red { background: var(--red); color: #fff; }
+
+    /* BANNER MANUTENÇÃO */
+    .maint-banner {
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* KPI GRID (2 colunas no celular!) */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
     }
     .kpi {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 15px 16px;
-      position: relative;
-      overflow: hidden;
+      padding: 13px 14px;
     }
-    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
-    .kpi-val { font-size: 28px; font-weight: 800; margin: 4px 0 2px; }
-    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+    .kpi-val { font-size: 25px; font-weight: 900; margin: 2px 0; letter-spacing: -0.5px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); }
     .kpi.c-green .kpi-val { color: var(--green); }
     .kpi.c-cyan .kpi-val { color: var(--cyan); }
     .kpi.c-amber .kpi-val { color: var(--amber); }
     .kpi.c-purple .kpi-val { color: var(--purple); }
     .kpi.c-pink .kpi-val { color: var(--pink); }
 
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
-    }
+    /* CARDS */
     .card {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 16px;
-      margin-bottom: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
     }
     .card-head {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       margin-bottom: 12px;
       flex-wrap: wrap;
     }
-    .card-title { font-size: 15px; font-weight: 800; }
-    .card-sub { font-size: 12px; color: var(--muted); }
+    .card-title { font-size: 14.5px; font-weight: 800; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
-    /* BAR CHART */
-    .chart-bars {
-      display: flex;
-      align-items: flex-end;
-      gap: 4px;
-      height: 150px;
-      padding-top: 14px;
-      border-bottom: 1px solid var(--border);
-    }
-    .bar-col {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      height: 100%;
-      justify-content: flex-end;
-      min-width: 0;
-    }
-    .bar-stack {
-      width: 100%;
-      max-width: 24px;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      gap: 2px;
-      height: 100%;
-    }
-    .bar-fill {
-      width: 100%;
-      border-radius: 4px 4px 0 0;
-      min-height: 2px;
-      transition: height .3s;
-    }
-    .bar-web { background: linear-gradient(180deg, #00e5ff, #0284c7); }
-    .bar-dl { background: linear-gradient(180deg, #22c55e, #15803d); }
-    .bar-lbl {
-      font-size: 10px;
-      color: var(--muted);
-      margin-top: 6px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
-    }
-    .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
-    .legend span { display: inline-flex; align-items: center; gap: 6px; }
-    .dot-sq { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-    /* PROGRESS LIST */
-    .prog-item { margin-bottom: 10px; }
-    .prog-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
-    .prog-track { height: 7px; background: #0a0f1c; border-radius: 99px; overflow: hidden; }
-    .prog-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--cyan), var(--purple)); }
-
-    /* TABLES */
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
-    tr:hover td { background: rgba(255, 255, 255, 0.02); }
-
+    /* PILLS */
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       padding: 3px 9px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
     }
     .pill-green { background: rgba(34, 197, 94, 0.16); color: #86efac; }
-    .pill-cyan { background: rgba(0, 229, 255, 0.15); color: var(--cyan); }
+    .pill-cyan { background: rgba(0, 229, 255, 0.14); color: var(--cyan); }
     .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
     .pill-purple { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; }
+    .pill-red { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .pill-pink { background: rgba(236, 72, 153, 0.16); color: #f9a8d4; }
+
+    /* PRESET CHIPS */
+    .preset-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .preset-chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 229, 255, 0.32);
+      background: rgba(0, 229, 255, 0.08);
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    /* PLAYER / ITEM CARDS (MOBILE-FIRST LISTS) */
+    .item-list { display: flex; flex-direction: column; gap: 8px; }
+    .item-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .item-name { font-weight: 800; font-size: 14px; }
+    .item-meta { font-size: 12px; color: var(--muted); word-break: break-word; }
+    .item-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* BAR CHARTS */
+    .chart-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 130px;
+      padding-top: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; min-width: 0; }
+    .bar-stack { width: 100%; max-width: 22px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; height: 100%; }
+    .bar-fill { width: 100%; border-radius: 3px 3px 0 0; min-height: 2px; }
+    .bar-web { background: linear-gradient(180deg, #00e5ff, #0284c7); }
+    .bar-dl { background: linear-gradient(180deg, #22c55e, #15803d); }
+    .bar-lbl { font-size: 9px; color: var(--muted); margin-top: 5px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot-sq { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+    /* PROGRESS */
+    .prog-item { margin-bottom: 9px; }
+    .prog-row { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+    .prog-track { height: 7px; background: #0a0f1c; border-radius: 99px; overflow: hidden; }
+    .prog-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--cyan), var(--purple)); }
 
     /* RADAR */
-    .radar-wrap { display: flex; justify-content: center; align-items: center; }
+    .radar-wrap { display: flex; justify-content: center; }
     #radarCanvas {
       width: 100%;
-      max-width: 420px;
+      max-width: 380px;
       aspect-ratio: 1 / 1;
       background: #060a14;
       border: 1px solid var(--border);
       border-radius: 14px;
     }
 
+    /* SUB-TABS (dentro da aba Mais) */
+    .sub-tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; scrollbar-width: none; }
+    .sub-tabs::-webkit-scrollbar { display: none; }
+    .stab-btn {
+      padding: 8px 13px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .stab-btn.active { background: rgba(0, 229, 255, 0.14); border-color: rgba(0, 229, 255, 0.45); color: var(--cyan); }
+
     /* FEED */
-    .feed-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .feed-list { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
     .feed-item {
-      background: var(--card-2);
+      background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 9px 12px;
-      font-size: 13px;
+      padding: 9px 11px;
+      font-size: 12.5px;
       display: flex;
       justify-content: space-between;
-      gap: 10px;
-      align-items: flex-start;
+      gap: 8px;
     }
-    .feed-time { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .feed-time { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 
-    .announce-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .announce-row .input { flex: 1; min-width: 200px; }
-
+    /* TOAST */
     .toast {
       position: fixed;
-      bottom: 20px;
-      right: 20px;
+      bottom: calc(78px + var(--safe-b));
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
       background: #111b33;
       border: 1px solid var(--cyan);
       color: var(--text);
       padding: 10px 16px;
-      border-radius: 12px;
+      border-radius: 999px;
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       opacity: 0;
       pointer-events: none;
-      transition: opacity .25s;
+      transition: all .22s ease;
       z-index: 99;
+      max-width: 92vw;
+      text-align: center;
     }
-    .toast.show { opacity: 1; }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* RESPONSIVE DESKTOP (>= 768px) */
+    @media (min-width: 768px) {
+      body { padding-bottom: 32px; }
+      .bottom-nav { display: none; }
+      .desktop-tabs { display: flex; }
+      .kpi-grid { grid-template-columns: repeat(6, 1fr); gap: 12px; }
+      .grid-2 { grid-template-columns: 1fr 1fr; gap: 14px; }
+      .container { padding: 18px 20px 40px; }
+      .toast { bottom: 24px; }
+    }
   </style>
 </head>
 <body>
@@ -338,42 +433,46 @@
   <!-- TELA DE LOGIN -->
   <div id="loginView" class="login-wrap">
     <form id="loginForm" class="login-card">
-      <div class="brand-badge">🇧🇷 BRASIL RP • ADMIN</div>
-      <h1>Painel do Servidor</h1>
-      <p>Acesse estatísticas do jogo, jogadores online, acessos da página web e logs em tempo real.</p>
+      <div class="brand-badge">🇧🇷 BRASIL RP • PAINEL ADM</div>
+      <h1>Central do Servidor</h1>
+      <p>Controle mobile-first de jogadores, bônus, push, banimentos, manutenção e estatísticas em tempo real.</p>
       <input id="pwdInput" class="input" type="password" placeholder="Senha de administrador" autocomplete="current-password" required />
-      <button type="submit" class="btn btn-primary" style="width:100%;margin-top:12px;">Entrar no Painel</button>
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top:12px;">Entrar no Painel</button>
       <div id="loginErr" class="login-err"></div>
     </form>
   </div>
 
-  <!-- DASHBOARD -->
+  <!-- DASHBOARD MOBILE-FIRST -->
   <div id="appView" class="hidden">
     <header class="topbar">
       <div class="top-left">
         <div class="logo-dot" id="liveDot"></div>
-        <div>
-          <div class="top-title">Brasil RP • Central de Estatísticas</div>
+        <div style="min-width:0">
+          <div class="top-title">Brasil RP • ADM</div>
           <div class="top-sub" id="serverMeta">Conectando...</div>
         </div>
       </div>
       <div class="top-actions">
-        <a class="btn btn-sm" style="background:rgba(168,85,247,0.22);color:#e9d5ff;border:1px solid rgba(168,85,247,0.5);text-decoration:none" href="/rec-admin">🎮 REC PT-BR</a>
-        <button class="btn btn-secondary btn-sm" id="btnToggleAuto">⏸ Pausar Auto</button>
-        <button class="btn btn-secondary btn-sm" id="btnRefresh">🔄 Atualizar</button>
-        <button class="btn btn-secondary btn-sm" id="btnExport">📥 Exportar JSON</button>
-        <button class="btn btn-danger btn-sm" id="btnLogout">Sair</button>
+        <button class="icon-btn" id="btnToggleAuto" title="Pausar/Retomar Auto">⏸</button>
+        <button class="icon-btn" id="btnRefresh" title="Atualizar agora">🔄</button>
+        <button class="icon-btn" id="btnLogout" title="Sair" style="color:#fca5a5">🚪</button>
       </div>
     </header>
 
     <main class="container">
-      <nav class="tabs">
-        <button class="tab-btn active" data-tab="overview">📊 Visão Geral</button>
-        <button class="tab-btn" data-tab="online">🟢 Online Agora (<span id="tabOnlineCnt">0</span>)</button>
-        <button class="tab-btn" data-tab="users">👥 Usuários (<span id="tabUsersCnt">0</span>)</button>
-        <button class="tab-btn" data-tab="web">🌐 Acessos Web</button>
-        <button class="tab-btn" data-tab="crashes">🐛 Travamentos (<span id="tabCrashesCnt">0</span>)</button>
-        <button class="tab-btn" data-tab="logs">💬 Chat &amp; Logs</button>
+      <!-- ALERTA DE MANUTENÇÃO ATIVA -->
+      <div id="maintBanner" class="maint-banner hidden">
+        <span>🛠️ MODO MANUTENÇÃO ATIVO — Novas conexões bloqueadas</span>
+        <button class="btn btn-sm btn-secondary" id="btnQuickMaintOff">Desativar</button>
+      </div>
+
+      <!-- DESKTOP TABS -->
+      <nav class="desktop-tabs">
+        <button class="dtab-btn active" data-tab="overview">📊 Visão Geral</button>
+        <button class="dtab-btn" data-tab="online">🟢 Online (<span class="cnt-online">0</span>)</button>
+        <button class="dtab-btn" data-tab="actions">⚡ Ações &amp; Bônus</button>
+        <button class="dtab-btn" data-tab="moderation">🛡️ Moderação &amp; OTA</button>
+        <button class="dtab-btn" data-tab="more">📂 Usuários, Web &amp; Logs</button>
       </nav>
 
       <!-- TAB 1: VISÃO GERAL -->
@@ -385,14 +484,14 @@
             <div class="kpi-sub" id="kOnlineSub">Pico: 0</div>
           </div>
           <div class="kpi c-cyan">
-            <div class="kpi-label">Visitas no Site</div>
+            <div class="kpi-label">Visitas Web</div>
             <div class="kpi-val" id="kViews">0</div>
-            <div class="kpi-sub" id="kViewsSub">Hoje: 0 • Únicos: 0</div>
+            <div class="kpi-sub" id="kViewsSub">Hoje: 0</div>
           </div>
           <div class="kpi c-amber">
-            <div class="kpi-label">Downloads do APK</div>
+            <div class="kpi-label">Downloads APK</div>
             <div class="kpi-val" id="kDownloads">0</div>
-            <div class="kpi-sub" id="kDownloadsSub">Hoje: 0 • Conv: 0%</div>
+            <div class="kpi-sub" id="kDownloadsSub">Conv: 0%</div>
           </div>
           <div class="kpi c-purple">
             <div class="kpi-label">Jogadores Únicos</div>
@@ -400,101 +499,53 @@
             <div class="kpi-sub" id="kUsersSub">Sessões: 0</div>
           </div>
           <div class="kpi c-pink">
-            <div class="kpi-label">Mensagens Chat RP</div>
+            <div class="kpi-label">Chat RP</div>
             <div class="kpi-val" id="kChats">0</div>
-            <div class="kpi-sub" id="kSharesSub">Compartilhamentos: 0</div>
+            <div class="kpi-sub" id="kSharesSub">Shares: 0</div>
           </div>
           <div class="kpi">
             <div class="kpi-label">Servidor</div>
-            <div class="kpi-val" id="kUptime" style="font-size:22px;">0m</div>
+            <div class="kpi-val" id="kUptime" style="font-size:20px;">0m</div>
             <div class="kpi-sub" id="kMem">RAM: 0 MB</div>
           </div>
         </div>
 
+        <!-- MONITOR OTA AO VIVO -->
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">🔔 Notificação Push no Jogo <span id="pushStatusPill" class="pill pill-cyan" style="margin-left:6px">Sem push ativo</span></div>
-              <div class="card-sub">Exibe banner em destaque na tela de quem está jogando agora e de quem abrir o jogo depois</div>
+              <div class="card-title">🚀 Versão em Produção (OTA Ao Vivo)</div>
+              <div class="card-sub" id="otaLiveSub">Verificando brasilrp-updates...</div>
             </div>
+            <span class="pill pill-green" id="otaLiveBadge">Carregando...</span>
           </div>
-          <div class="announce-row" style="margin-bottom:6px">
-            <input id="pushTitleInput" class="input" type="text" maxlength="64" placeholder="Título (ex: Brasil RP • Novidade)" style="max-width:260px" />
-            <input id="pushBodyInput" class="input" type="text" maxlength="240" placeholder="Mensagem push que aparecerá em destaque no jogo..." />
-            <button id="btnSendPush" class="btn btn-primary">Enviar Push</button>
-            <button id="btnClearPush" class="btn btn-ghost">Limpar</button>
-          </div>
-          <div id="pushFeedback" style="font-size:12px;color:var(--muted)"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">🎁 Enviar Bônus no Jogo (R$ e XP)</div>
-              <div class="card-sub">Credita dinheiro (R$) e XP automaticamente na conta do jogador (clique no ID de um jogador online para selecionar)</div>
-            </div>
-          </div>
-          <div class="announce-row" style="margin-bottom:6px;flex-wrap:wrap">
-            <input id="bonusTargetInput" class="input" type="text" value="ALL" placeholder="ALL ou BRP-XXXXXX" style="max-width:210px" />
-            <input id="bonusAmountInput" class="input" type="number" value="1000" min="0" max="9999999" placeholder="R$" style="max-width:130px" />
-            <input id="bonusXpInput" class="input" type="number" value="150" min="0" max="999999" placeholder="XP" style="max-width:110px" />
-            <input id="bonusReasonInput" class="input" type="text" maxlength="140" placeholder="Motivo (ex: Bônus especial Brasil RP!)" />
-            <button id="btnSendBonus" class="btn btn-primary">Enviar Bônus</button>
-            <button id="btnClearBonus" class="btn btn-ghost">Limpar Bônus</button>
-          </div>
-          <div id="bonusFeedback" style="font-size:12px;color:var(--muted);margin-bottom:6px"></div>
-          <div id="bonusList" style="font-size:12px;color:var(--muted)"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">🎮 Sistemas Ativos no Jogo <span class="pill pill-green" style="margin-left:6px">v1.0.44 • OTA #108+</span></div>
-              <div class="card-sub">Resumo atualizado das mecânicas em produção via OTA</div>
-            </div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px">
-            <span class="pill pill-cyan">🚗 Veículo Único + Guardar/Estacionar</span>
-            <span class="pill pill-green">💰 Economia &amp; Compra de Veículos</span>
-            <span class="pill pill-amber">🔧 Oficina do Bola (Motor/Nitro/Pintura)</span>
-            <span class="pill pill-purple">🎒 Equipamentos RP (Kit/Colete/Taser)</span>
-            <span class="pill pill-cyan">💼 12 Pacotes + 6 Radares + Diárias</span>
-            <span class="pill pill-pink">💃 Garotas do Job (Lexus/Mustang + Programa)</span>
-            <span class="pill pill-green">🧭 GPS Túneis + Mapa Pinça 2 Dedos</span>
-            <span class="pill pill-amber">✨ Gráficos Avançados (AA + Filtro 8x + Sombras 8192px)</span>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">📢 Enviar Aviso Global no Jogo</div>
-              <div class="card-sub">Aparece imediatamente no chat de todos os jogadores online</div>
-            </div>
-          </div>
-          <div class="announce-row">
-            <input id="announceInput" class="input" type="text" maxlength="180" placeholder="Ex: Nova atualização disponível! Bom RP a todos!" />
-            <button id="btnAnnounce" class="btn btn-primary">Enviar para o Jogo</button>
+          <div id="otaLiveChangelog" style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <span class="pill pill-cyan">🏙️ LC + Los Santos + Golden Gate</span>
+            <span class="pill pill-green">🚗 14 Carros Reais (Gol Bola GTi G2)</span>
+            <span class="pill pill-amber">🎯 5 NPCs Físicos de Missão</span>
+            <span class="pill pill-purple">🚁 Heli Piloto Automático + TAM/GOL</span>
+            <span class="pill pill-pink">🥊 Combate &amp; Gangues + 60 FPS</span>
           </div>
         </div>
 
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
-              <div class="card-title">Acessos &amp; Downloads (Últimas 24h)</div>
+              <div class="card-title">Últimas 24h</div>
               <div class="card-sub">Horário BRT</div>
             </div>
             <div class="chart-bars" id="hourlyChart"></div>
             <div class="legend">
-              <span><i class="dot-sq" style="background:#00e5ff"></i> Visitas Web</span>
-              <span><i class="dot-sq" style="background:#22c55e"></i> Downloads APK</span>
+              <span><i class="dot-sq" style="background:#00e5ff"></i> Visitas</span>
+              <span><i class="dot-sq" style="background:#22c55e"></i> Downloads</span>
             </div>
           </div>
 
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
               <div class="card-title">Últimos 14 Dias</div>
-              <div class="card-sub">Visitas &amp; Downloads</div>
+              <div class="card-sub">Tendência</div>
             </div>
             <div class="chart-bars" id="dailyChart"></div>
             <div class="legend">
@@ -510,154 +561,247 @@
             <div id="devicesList"></div>
           </div>
           <div class="card" style="margin-bottom:0">
-            <div class="card-head"><div class="card-title">🔗 Origens de Acesso (Referrers)</div></div>
+            <div class="card-head"><div class="card-title">🔗 Origens de Acesso</div></div>
             <div id="referrersList"></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 2: ONLINE AGORA -->
+      <!-- TAB 2: ONLINE AGORA + RADAR -->
       <section id="tab-online" class="tab-panel hidden">
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
               <div>
-                <div class="card-title">🗺️ Radar Ao Vivo da Cidade</div>
-                <div class="card-sub">Posição (X, Z) dos jogadores conectados</div>
+                <div class="card-title">🗺️ Radar Ao Vivo</div>
+                <div class="card-sub">Posição em tempo real dos jogadores</div>
               </div>
+              <span class="pill pill-green" id="onlineCapacity">0 / 64</span>
             </div>
             <div class="radar-wrap">
-              <canvas id="radarCanvas" width="420" height="420"></canvas>
+              <canvas id="radarCanvas" width="380" height="380"></canvas>
             </div>
           </div>
 
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
-              <div class="card-title">🟢 Jogadores Conectados</div>
-              <div class="card-sub" id="onlineCapacity">0 / 64</div>
+              <div>
+                <div class="card-title">🟢 Jogadores Conectados</div>
+                <div class="card-sub">Toque nos botões para DM, Bônus, Kick ou Ban</div>
+              </div>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Jogador</th>
-                    <th>Estado</th>
-                    <th>Vel.</th>
-                    <th>Tempo</th>
-                    <th>Dispositivo</th>
-                    <th>Ação</th>
-                  </tr>
-                </thead>
-                <tbody id="onlineTbody"></tbody>
-              </table>
-            </div>
+            <div class="item-list" id="onlineCards"></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 3: USUÁRIOS -->
-      <section id="tab-users" class="tab-panel hidden">
+      <!-- TAB 3: AÇÕES RÁPIDAS (PUSH, BÔNUS, AVISO GLOBAL) -->
+      <section id="tab-actions" class="tab-panel hidden">
         <div class="card">
           <div class="card-head">
             <div>
+              <div class="card-title">🎁 Enviar Bônus (R$ e XP)</div>
+              <div class="card-sub">Credita automaticamente na conta do jogador no jogo</div>
+            </div>
+          </div>
+          <div class="stack">
+            <div class="preset-row">
+              <button type="button" class="preset-chip" onclick="applyBonusPreset(5000, 200, 'Presente da Equipe Brasil RP!')">+R$ 5k / 200 XP</button>
+              <button type="button" class="preset-chip" onclick="applyBonusPreset(25000, 500, 'Mega Bônus Especial!')">+R$ 25k / 500 XP</button>
+              <button type="button" class="preset-chip" onclick="applyBonusPreset(100000, 1500, 'Evento VIP Brasil RP!')">+R$ 100k / 1.5k XP</button>
+            </div>
+            <input id="bonusTargetInput" class="input" type="text" value="ALL" placeholder="ALL ou BRP-XXXXXX" />
+            <div class="row-2">
+              <input id="bonusAmountInput" class="input" type="number" value="5000" min="0" max="9999999" placeholder="Valor R$" />
+              <input id="bonusXpInput" class="input" type="number" value="200" min="0" max="999999" placeholder="XP" />
+            </div>
+            <input id="bonusReasonInput" class="input" type="text" maxlength="140" placeholder="Motivo (ex: Bônus especial Brasil RP!)" />
+            <div class="row-2">
+              <button id="btnSendBonus" class="btn btn-green">🎁 Enviar Bônus</button>
+              <button id="btnClearBonus" class="btn btn-secondary">Limpar Fila</button>
+            </div>
+            <div id="bonusFeedback" style="font-size:12px;color:var(--muted)"></div>
+            <div id="bonusList" class="item-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">🔔 Notificação Push no Jogo</div>
+              <div class="card-sub">Aparece em destaque para quem joga agora e quem abrir depois</div>
+            </div>
+            <span id="pushStatusPill" class="pill pill-cyan">Sem push</span>
+          </div>
+          <div class="stack">
+            <input id="pushTitleInput" class="input" type="text" maxlength="64" placeholder="Título (ex: Brasil RP • Novidade)" />
+            <input id="pushBodyInput" class="input" type="text" maxlength="240" placeholder="Mensagem push..." />
+            <div class="row-2">
+              <button id="btnSendPush" class="btn btn-primary">🔔 Enviar Push</button>
+              <button id="btnClearPush" class="btn btn-secondary">Remover Push</button>
+            </div>
+            <div id="pushFeedback" style="font-size:12px;color:var(--muted)"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">📢 Aviso Global no Chat</div>
+              <div class="card-sub">Envia mensagem instantânea no chat de todos os jogadores online</div>
+            </div>
+          </div>
+          <div class="stack">
+            <input id="announceInput" class="input" type="text" maxlength="180" placeholder="Ex: Novo Gol Bola GTi G2 disponível no OTA #60!" />
+            <button id="btnAnnounce" class="btn btn-primary btn-block">📢 Enviar Aviso Global</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MODERAÇÃO, MANUTENÇÃO & SISTEMA -->
+      <section id="tab-moderation" class="tab-panel hidden">
+        <!-- MODO MANUTENÇÃO -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">🛠️ Modo Manutenção</div>
+              <div class="card-sub">Bloqueia novas entradas no multiplayer e avisa no site de download</div>
+            </div>
+            <span id="maintPill" class="pill pill-green">Servidor Aberto</span>
+          </div>
+          <div class="stack">
+            <input id="maintMsgInput" class="input" type="text" maxlength="160" placeholder="Mensagem de manutenção..." />
+            <div class="row-2">
+              <button id="btnMaintOn" class="btn btn-danger">🛠️ Ativar Manutenção</button>
+              <button id="btnMaintOff" class="btn btn-green">✅ Liberar Servidor</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- BANIMENTOS -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">🚫 Banimentos (<span id="bansCount">0</span>)</div>
+              <div class="card-sub">Bloqueie dispositivos/IPs problemáticos e remova banimentos com 1 toque</div>
+            </div>
+          </div>
+          <div class="stack" style="margin-bottom:12px;">
+            <div class="row-2">
+              <input id="banTargetInput" class="input" type="text" placeholder="ID (BRP-...) ou IP" />
+              <input id="banNameInput" class="input" type="text" placeholder="Nome (opcional)" />
+            </div>
+            <input id="banReasonInput" class="input" type="text" maxlength="140" placeholder="Motivo do banimento..." />
+            <button id="btnBanAdd" class="btn btn-danger btn-block">🚫 Aplicar Banimento</button>
+          </div>
+          <div id="bansList" class="item-list"></div>
+        </div>
+
+        <!-- FERRAMENTAS & ATALHOS -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">☁️ Backup, Exportação &amp; Atalhos</div>
+              <div class="card-sub">Sincronização de dados na nuvem e acesso aos outros painéis</div>
+            </div>
+          </div>
+          <div class="row-2" style="margin-bottom:10px;">
+            <button id="btnSyncBackup" class="btn btn-primary">☁️ Sync GitHub</button>
+            <button id="btnExport" class="btn btn-secondary">📥 Exportar JSON</button>
+          </div>
+          <div class="row-2">
+            <a class="btn btn-purple" href="/rec-admin">🎮 REC PT-BR</a>
+            <a class="btn btn-purple" href="/miside-admin">💜 MiSide ADM</a>
+          </div>
+          <div style="margin-top:10px;">
+            <a class="btn btn-secondary btn-block" href="https://luh5826-byte.github.io/brasilrp-updates/" target="_blank" rel="noopener">🌐 Abrir Site Oficial de Divulgação</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: MAIS (USUÁRIOS, WEB, CRASHES, CHAT & LOGS) -->
+      <section id="tab-more" class="tab-panel hidden">
+        <div class="sub-tabs">
+          <button class="stab-btn active" data-sub="users">👥 Usuários (<span class="cnt-users">0</span>)</button>
+          <button class="stab-btn" data-sub="web">🌐 Site Web</button>
+          <button class="stab-btn" data-sub="crashes">🐛 Crashes (<span class="cnt-crashes">0</span>)</button>
+          <button class="stab-btn" data-sub="logs">💬 Chat &amp; Logs</button>
+        </div>
+
+        <div id="sub-users" class="sub-panel">
+          <div class="card">
+            <div class="card-head">
               <div class="card-title">👥 Histórico de Jogadores</div>
-              <div class="card-sub">Todos os usuários únicos que já entraram no Brasil RP</div>
+              <input id="userSearch" class="input" style="max-width:260px;" placeholder="Buscar nome ou aparelho..." />
             </div>
-            <input id="userSearch" class="input" style="max-width:260px;padding:8px 12px;font-size:13px;" placeholder="Buscar jogador ou dispositivo..." />
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Jogador</th>
-                  <th>Sessões</th>
-                  <th>Tempo Jogado</th>
-                  <th>Vel. Máx</th>
-                  <th>Msgs</th>
-                  <th>Versão</th>
-                  <th>Dispositivo</th>
-                  <th>Último Acesso</th>
-                </tr>
-              </thead>
-              <tbody id="usersTbody"></tbody>
-            </table>
+            <div class="item-list" id="usersList"></div>
           </div>
         </div>
-      </section>
 
-      <!-- TAB 4: ACESSOS WEB -->
-      <section id="tab-web" class="tab-panel hidden">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">🌐 Visitantes Recentes da Página Web</div>
-              <div class="card-sub">Rastreamento em tempo real do site de download</div>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID Visitante</th>
-                  <th>Dispositivo / OS</th>
-                  <th>Navegador</th>
-                  <th>Origem</th>
-                  <th>Visitas</th>
-                  <th>Downloads</th>
-                  <th>IP</th>
-                  <th>Último Acesso</th>
-                </tr>
-              </thead>
-              <tbody id="visitorsTbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 5: TRAVAMENTOS & DISPOSITIVOS -->
-      <section id="tab-crashes" class="tab-panel hidden">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">🐛 Relatórios Automáticos de Travamento &amp; Crash</div>
-              <div class="card-sub">Logs enviados automaticamente pelo jogo com ID do dispositivo, hardware e justificativa da causa</div>
-            </div>
-            <button class="btn btn-danger btn-sm" id="btnClearCrashes">Limpar Logs</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Data/Hora</th>
-                  <th>Jogador &amp; ID Dispositivo</th>
-                  <th>Hardware (Aparelho / GPU / RAM)</th>
-                  <th>Versão</th>
-                  <th>Causa &amp; Justificativa</th>
-                </tr>
-              </thead>
-              <tbody id="crashesTbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 6: CHAT & LOGS -->
-      <section id="tab-logs" class="tab-panel hidden">
-        <div class="grid-2">
-          <div class="card" style="margin-bottom:0">
-            <div class="card-head"><div class="card-title">💬 Chat RP Recente</div></div>
-            <div class="feed-list" id="chatFeed"></div>
-          </div>
-          <div class="card" style="margin-bottom:0">
+        <div id="sub-web" class="sub-panel hidden">
+          <div class="card">
             <div class="card-head">
-              <div class="card-title">⚡ Eventos em Tempo Real</div>
-              <button class="btn btn-danger btn-sm" id="btnResetStats">Zerar Dados</button>
+              <div class="card-title">🌐 Visitantes Recentes do Site</div>
+              <div class="card-sub">Rastreamento ao vivo da página de download</div>
             </div>
-            <div class="feed-list" id="eventsFeed"></div>
+            <div class="item-list" id="visitorsList"></div>
+          </div>
+        </div>
+
+        <div id="sub-crashes" class="sub-panel hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">🐛 Relatórios de Travamento</div>
+                <div class="card-sub">Hardware, versão e causa automática</div>
+              </div>
+              <button class="btn btn-danger btn-sm" id="btnClearCrashes">Limpar</button>
+            </div>
+            <div class="item-list" id="crashesList"></div>
+          </div>
+        </div>
+
+        <div id="sub-logs" class="sub-panel hidden">
+          <div class="grid-2">
+            <div class="card" style="margin-bottom:0">
+              <div class="card-head">
+                <div class="card-title">💬 Chat RP Recente</div>
+                <button class="btn btn-secondary btn-sm" id="btnClearChat">Limpar Chat</button>
+              </div>
+              <div class="feed-list" id="chatFeed"></div>
+            </div>
+            <div class="card" style="margin-bottom:0">
+              <div class="card-head">
+                <div class="card-title">⚡ Eventos do Servidor</div>
+                <button class="btn btn-danger btn-sm" id="btnResetStats">Zerar Tudo</button>
+              </div>
+              <div class="feed-list" id="eventsFeed"></div>
+            </div>
           </div>
         </div>
       </section>
     </main>
+
+    <!-- BOTTOM NAV MOBILE-FIRST -->
+    <nav class="bottom-nav">
+      <button class="bnav-btn active" data-tab="overview">
+        <span class="ico">📊</span><span>Geral</span>
+      </button>
+      <button class="bnav-btn" data-tab="online">
+        <span class="ico">🟢</span><span>Online</span>
+        <span class="bnav-badge cnt-online">0</span>
+      </button>
+      <button class="bnav-btn" data-tab="actions">
+        <span class="ico">⚡</span><span>Ações</span>
+      </button>
+      <button class="bnav-btn" data-tab="moderation">
+        <span class="ico">🛡️</span><span>Mod</span>
+      </button>
+      <button class="bnav-btn" data-tab="more">
+        <span class="ico">📂</span><span>Mais</span>
+        <span class="bnav-badge red cnt-crashes-badge hidden">0</span>
+      </button>
+    </nav>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -677,7 +821,7 @@
       const t = $('toast');
       t.textContent = msg;
       t.classList.add('show');
-      setTimeout(() => t.classList.remove('show'), 2500);
+      setTimeout(() => t.classList.remove('show'), 2600);
     }
 
     function esc(s) {
@@ -699,8 +843,7 @@
 
     function fmtTime(ts) {
       if (!ts) return '-';
-      const d = new Date(ts);
-      return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
 
     async function api(path, opts = {}) {
@@ -743,7 +886,7 @@
         localStorage.setItem(SHARED_TOKEN_KEY, token);
         $('pwdInput').value = '';
         enterApp();
-      } catch (err) {
+      } catch (_) {
         $('loginErr').textContent = 'Erro de conexão com o servidor.';
       }
     });
@@ -752,91 +895,86 @@
       $('loginView').classList.add('hidden');
       $('appView').classList.remove('hidden');
       fetchStats();
+      fetchLiveOta();
       clearInterval(timer);
-      timer = setInterval(() => { if (autoRefresh) fetchStats(); }, 3000);
+      timer = setInterval(() => { if (autoRefresh) fetchStats(); }, 3500);
     }
 
-    // Tabs
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
+    // Navegação (sync entre bottom-nav e desktop-tabs)
+    function switchTab(tabName) {
+      document.querySelectorAll('.bnav-btn, .dtab-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        p.classList.toggle('hidden', p.id !== 'tab-' + tabName);
+      });
+      if (tabName === 'online' && lastData) drawRadar(lastData.onlinePlayers || []);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    document.querySelectorAll('.bnav-btn, .dtab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Sub-tabs (aba Mais)
+    document.querySelectorAll('.stab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+        document.querySelectorAll('.stab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.sub-panel').forEach((p) => p.classList.add('hidden'));
         btn.classList.add('active');
-        $('tab-' + btn.dataset.tab).classList.remove('hidden');
-        if (btn.dataset.tab === 'online' && lastData) drawRadar(lastData.onlinePlayers || []);
+        $('sub-' + btn.dataset.sub).classList.remove('hidden');
       });
     });
 
+    // Monitor OTA ao vivo
+    async function fetchLiveOta() {
+      try {
+        const res = await fetch('https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/version.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const v = await res.json();
+        $('otaLiveBadge').textContent = `v${v.versionName || '?'} • OTA #${v.otaVersion || '?'}`;
+        $('otaLiveSub').textContent = `APK Build ${v.versionCode || '?'} • Min OTA APK ${v.minApkCodeForOta || '?'}`;
+        $('otaLiveChangelog').textContent = v.otaChangelog || v.changelog || '';
+      } catch (_) {
+        $('otaLiveBadge').textContent = 'Offline';
+      }
+    }
+
+    // Top actions
     $('btnToggleAuto').addEventListener('click', () => {
       autoRefresh = !autoRefresh;
-      $('btnToggleAuto').textContent = autoRefresh ? '⏸ Pausar Auto' : '▶ Retomar Auto';
+      $('btnToggleAuto').textContent = autoRefresh ? '⏸' : '▶';
       $('liveDot').style.background = autoRefresh ? 'var(--green)' : 'var(--amber)';
+      showToast(autoRefresh ? 'Auto-atualização ativada' : 'Auto-atualização pausada');
     });
-
-    $('btnRefresh').addEventListener('click', () => { fetchStats(); showToast('Atualizado!'); });
-
-    $('btnExport').addEventListener('click', () => {
-      window.open('/api/admin/export?token=' + encodeURIComponent(token), '_blank');
-    });
-
+    $('btnRefresh').addEventListener('click', () => { fetchStats(); fetchLiveOta(); showToast('Atualizado!'); });
+    $('btnExport').addEventListener('click', () => window.open('/api/admin/export?token=' + encodeURIComponent(token), '_blank'));
     $('btnLogout').addEventListener('click', async () => {
       try { await api('/api/admin/logout', { method: 'POST' }); } catch (_) {}
       logoutLocal();
     });
 
-    $('btnAnnounce').addEventListener('click', async () => {
-      const text = $('announceInput').value.trim();
-      if (!text) return;
+    // Backup GitHub Sync
+    $('btnSyncBackup').addEventListener('click', async () => {
       try {
-        const r = await api('/api/admin/announce', { method: 'POST', body: JSON.stringify({ text }) });
-        if (r.ok) {
-          $('announceInput').value = '';
-          showToast(`Aviso enviado para ${r.sentTo} jogador(es)!`);
-          fetchStats();
-        }
-      } catch (_) {}
+        const r = await api('/api/admin/backup/sync', { method: 'POST' });
+        showToast(r.ok ? 'Backup sincronizado no GitHub!' : (r.error || 'Falha no sync'));
+      } catch (_) { showToast('Erro ao sincronizar backup.'); }
     });
 
-    async function sendGamePush() {
-      const title = $('pushTitleInput').value.trim();
-      const body = $('pushBodyInput').value.trim();
-      const fb = $('pushFeedback');
-      if (!body) {
-        fb.textContent = 'Digite a mensagem da notificação push.';
-        return;
-      }
-      try {
-        const r = await api('/api/admin/push', {
-          method: 'POST',
-          body: JSON.stringify({ title: title || 'Brasil RP • Novidade', body })
-        });
-        if (r.ok) {
-          $('pushBodyInput').value = '';
-          fb.textContent = `Push enviado! ${r.sentTo} jogador(es) online receberam agora e novos acessos também receberão.`;
-          showToast(`Push enviado (${r.sentTo} online)!`);
-          fetchStats();
-        }
-      } catch (_) {}
-    }
+    // Presets de bônus
+    window.applyBonusPreset = function(amount, xp, reason) {
+      $('bonusAmountInput').value = amount;
+      $('bonusXpInput').value = xp;
+      $('bonusReasonInput').value = reason;
+      showToast(`Preset aplicado: +R$ ${amount.toLocaleString('pt-BR')} / +${xp} XP`);
+    };
 
-    $('btnSendPush').addEventListener('click', sendGamePush);
-    $('pushBodyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendGamePush(); });
-    $('btnClearPush').addEventListener('click', async () => {
-      try {
-        const r = await api('/api/admin/push', { method: 'POST', body: JSON.stringify({ clear: true }) });
-        if (r.ok) {
-          $('pushFeedback').textContent = 'Push ativo removido.';
-          showToast('Push removido.');
-          fetchStats();
-        }
-      } catch (_) {}
-    });
-
-    function selectBonusTarget(id) {
-      if ($('bonusTargetInput')) $('bonusTargetInput').value = id;
-      if ($('bonusFeedback')) $('bonusFeedback').textContent = `Alvo selecionado: ${id}`;
-    }
-    window.selectBonusTarget = selectBonusTarget;
+    window.selectBonusTarget = function(id) {
+      $('bonusTargetInput').value = id;
+      $('bonusFeedback').textContent = `Alvo selecionado: ${id}`;
+      switchTab('actions');
+      showToast(`Alvo de bônus: ${id}`);
+    };
 
     async function sendGameBonus(clear) {
       const fb = $('bonusFeedback');
@@ -851,331 +989,372 @@
         if (r.ok) {
           fb.textContent = clear
             ? 'Fila de bônus limpa.'
-            : `Bônus enviado! (+R$ ${payload.amount.toLocaleString('pt-BR')} / +${payload.xp} XP -> ${payload.targetDeviceId}, ${r.sentTo || 0} online agora)`;
+            : `Enviado: +R$ ${payload.amount.toLocaleString('pt-BR')} / +${payload.xp} XP → ${payload.targetDeviceId} (${r.sentTo || 0} online)`;
           if (!clear) $('bonusReasonInput').value = '';
-          showToast(clear ? 'Bônus limpos.' : 'Bônus enviado!');
+          showToast(clear ? 'Fila de bônus limpa.' : 'Bônus enviado!');
           fetchStats();
         } else {
-          fb.textContent = 'Erro: ' + (r.error || 'falha ao enviar bônus');
+          fb.textContent = 'Erro: ' + (r.error || 'falha');
         }
-      } catch (e) {
-        fb.textContent = 'Erro de conexão com o servidor.';
-      }
+      } catch (_) { fb.textContent = 'Erro de conexão.'; }
     }
     $('btnSendBonus').addEventListener('click', () => sendGameBonus(false));
     $('btnClearBonus').addEventListener('click', () => sendGameBonus(true));
 
-    $('btnResetStats').addEventListener('click', async () => {
-      if (!confirm('Tem certeza que deseja zerar todas as estatísticas e histórico?')) return;
+    // Push
+    async function sendGamePush() {
+      const title = $('pushTitleInput').value.trim();
+      const body = $('pushBodyInput').value.trim();
+      if (!body) { $('pushFeedback').textContent = 'Digite a mensagem do push.'; return; }
       try {
-        await api('/api/admin/reset-stats', { method: 'POST' });
-        showToast('Estatísticas zeradas.');
-        fetchStats();
+        const r = await api('/api/admin/push', { method: 'POST', body: JSON.stringify({ title: title || 'Brasil RP • Novidade', body }) });
+        if (r.ok) {
+          $('pushBodyInput').value = '';
+          $('pushFeedback').textContent = `Push enviado para ${r.sentTo} jogador(es) online!`;
+          showToast('Push enviado!');
+          fetchStats();
+        }
+      } catch (_) {}
+    }
+    $('btnSendPush').addEventListener('click', sendGamePush);
+    $('btnClearPush').addEventListener('click', async () => {
+      try {
+        const r = await api('/api/admin/push', { method: 'POST', body: JSON.stringify({ clear: true }) });
+        if (r.ok) { $('pushFeedback').textContent = 'Push removido.'; showToast('Push removido.'); fetchStats(); }
       } catch (_) {}
     });
 
-    $('btnClearCrashes').addEventListener('click', async () => {
-      if (!confirm('Limpar todos os relatórios de travamento?')) return;
+    // Aviso global
+    $('btnAnnounce').addEventListener('click', async () => {
+      const text = $('announceInput').value.trim();
+      if (!text) return;
       try {
-        await api('/api/admin/crashes/clear', { method: 'POST' });
-        showToast('Logs de travamento limpos.');
-        fetchStats();
+        const r = await api('/api/admin/announce', { method: 'POST', body: JSON.stringify({ text }) });
+        if (r.ok) { $('announceInput').value = ''; showToast(`Aviso enviado (${r.sentTo} online)!`); fetchStats(); }
       } catch (_) {}
     });
 
-    $('userSearch').addEventListener('input', () => {
-      if (lastData) renderUsers(lastData.users || []);
+    // Manutenção
+    async function setMaintenance(enabled) {
+      const message = $('maintMsgInput').value.trim() || 'Servidor em manutenção rápida. Voltamos em instantes!';
+      try {
+        const r = await api('/api/admin/maintenance', { method: 'POST', body: JSON.stringify({ enabled, message }) });
+        if (r.ok) {
+          showToast(enabled ? 'Modo Manutenção ATIVADO' : 'Servidor LIBERADO');
+          fetchStats();
+        }
+      } catch (_) {}
+    }
+    $('btnMaintOn').addEventListener('click', () => setMaintenance(true));
+    $('btnMaintOff').addEventListener('click', () => setMaintenance(false));
+    $('btnQuickMaintOff').addEventListener('click', () => setMaintenance(false));
+
+    // Banimento / Desbanimento
+    $('btnBanAdd').addEventListener('click', async () => {
+      const target = $('banTargetInput').value.trim();
+      const name = $('banNameInput').value.trim();
+      const reason = $('banReasonInput').value.trim() || 'Banido pela administração.';
+      if (!target) { showToast('Informe o ID ou IP para banir.'); return; }
+      try {
+        const r = await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ target, name, reason }) });
+        if (r.ok) {
+          $('banTargetInput').value = '';
+          $('banNameInput').value = '';
+          $('banReasonInput').value = '';
+          showToast('Banimento aplicado!');
+          fetchStats();
+        } else showToast(r.error || 'Erro ao banir');
+      } catch (_) {}
     });
 
-    async function kickPlayer(id, name) {
+    window.unbanEntry = async function(id) {
+      if (!confirm('Remover este banimento?')) return;
+      try {
+        await api('/api/admin/unban', { method: 'POST', body: JSON.stringify({ id }) });
+        showToast('Banimento removido.');
+        fetchStats();
+      } catch (_) {}
+    };
+
+    window.banOnlinePlayer = async function(playerId, target, name) {
+      const reason = prompt(`Motivo do banimento para ${name}:`, 'Quebra de regras RP');
+      if (reason === null) return;
+      try {
+        await api('/api/admin/ban', { method: 'POST', body: JSON.stringify({ playerId, target, name, reason }) });
+        showToast(`${name} banido!`);
+        fetchStats();
+      } catch (_) {}
+    };
+
+    window.dmPlayer = async function(id, name) {
+      const text = prompt(`Mensagem privada (DM) para ${name}:`);
+      if (!text || !text.trim()) return;
+      try {
+        const r = await api('/api/admin/dm', { method: 'POST', body: JSON.stringify({ id, text: text.trim() }) });
+        showToast(r.ok ? `DM enviada para ${name}!` : (r.error || 'Erro'));
+      } catch (_) {}
+    };
+
+    window.kickPlayer = async function(id, name) {
       if (!confirm(`Expulsar ${name} do servidor?`)) return;
       try {
         await api('/api/admin/kick', { method: 'POST', body: JSON.stringify({ id }) });
         showToast(`${name} desconectado.`);
         fetchStats();
       } catch (_) {}
-    }
-    window.kickPlayer = kickPlayer;
+    };
+
+    // Limpar chat / crashes / reset
+    $('btnClearChat').addEventListener('click', async () => {
+      if (!confirm('Limpar histórico de chat do painel?')) return;
+      try { await api('/api/admin/chat/clear', { method: 'POST' }); showToast('Chat limpo.'); fetchStats(); } catch (_) {}
+    });
+    $('btnClearCrashes').addEventListener('click', async () => {
+      if (!confirm('Limpar relatórios de travamento?')) return;
+      try { await api('/api/admin/crashes/clear', { method: 'POST' }); showToast('Logs limpos.'); fetchStats(); } catch (_) {}
+    });
+    $('btnResetStats').addEventListener('click', async () => {
+      if (!confirm('Zerar todas as estatísticas?')) return;
+      try { await api('/api/admin/reset-stats', { method: 'POST' }); showToast('Estatísticas zeradas.'); fetchStats(); } catch (_) {}
+    });
+    $('userSearch').addEventListener('input', () => { if (lastData) renderUsers(lastData.users || []); });
 
     function renderBarChart(containerId, items, labelKey) {
       const el = $(containerId);
-      const maxVal = Math.max(1, ...items.map((i) => Math.max(i.pageViews || 0, i.downloads || 0)));
+      if (!items || !items.length) { el.innerHTML = '<div class="card-sub">Sem dados</div>'; return; }
+      let maxV = 1;
+      for (const it of items) maxV = Math.max(maxV, (it.pageViews || 0) + (it.downloads || 0));
       el.innerHTML = items.map((it) => {
-        const hWeb = Math.round(((it.pageViews || 0) / maxVal) * 110);
-        const hDl = Math.round(((it.downloads || 0) / maxVal) * 110);
-        return `
-          <div class="bar-col" title="${esc(it[labelKey])}: ${it.pageViews} visitas, ${it.downloads} downloads, pico ${it.peakOnline} online">
-            <div class="bar-stack">
-              ${it.downloads ? `<div class="bar-fill bar-dl" style="height:${Math.max(3, hDl)}px"></div>` : ''}
-              <div class="bar-fill bar-web" style="height:${Math.max(2, hWeb)}px"></div>
-            </div>
-            <div class="bar-lbl">${esc(it[labelKey])}</div>
-          </div>`;
+        const webH = Math.round(((it.pageViews || 0) / maxV) * 100);
+        const dlH = Math.round(((it.downloads || 0) / maxV) * 100);
+        return `<div class="bar-col" title="${esc(it[labelKey])}: ${it.pageViews || 0} visitas, ${it.downloads || 0} downloads">
+          <div class="bar-stack">
+            ${dlH ? `<div class="bar-fill bar-dl" style="height:${dlH}%"></div>` : ''}
+            ${webH ? `<div class="bar-fill bar-web" style="height:${webH}%"></div>` : ''}
+          </div>
+          <div class="bar-lbl">${esc(it[labelKey])}</div>
+        </div>`;
       }).join('');
     }
 
-    function renderProgressMap(containerId, obj) {
+    function renderProgressList(containerId, obj) {
       const el = $(containerId);
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
-      if (!entries.length) {
-        el.innerHTML = '<div style="color:var(--muted);font-size:13px;">Sem dados ainda.</div>';
-        return;
-      }
-      const total = entries.reduce((s, e) => s + e[1], 0) || 1;
+      if (!entries.length) { el.innerHTML = '<div class="card-sub">Nenhum dado ainda.</div>'; return; }
+      const total = entries.reduce((s, [, v]) => s + v, 0) || 1;
       el.innerHTML = entries.map(([k, v]) => {
         const pct = Math.round((v / total) * 100);
-        return `
-          <div class="prog-item">
-            <div class="prog-row"><span>${esc(k)}</span><span style="color:var(--muted)">${v} (${pct}%)</span></div>
-            <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
-          </div>`;
+        return `<div class="prog-item">
+          <div class="prog-row"><span>${esc(k)}</span><span>${v} (${pct}%)</span></div>
+          <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
+        </div>`;
       }).join('');
     }
 
-    function drawRadar(list) {
+    function drawRadar(players) {
       const canvas = $('radarCanvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      const W = canvas.width, H = canvas.height;
-      ctx.clearRect(0, 0, W, H);
-
-      // Grade
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.12)';
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
       ctx.lineWidth = 1;
-      for (let i = 1; i < 6; i++) {
-        const p = (W / 6) * i;
-        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
+      for (let i = 1; i < 8; i++) {
+        const p = (w / 8) * i;
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
       }
-      // Circulos concentricos
-      [70, 140, 195].forEach((r) => {
-        ctx.beginPath(); ctx.arc(W / 2, H / 2, r, 0, Math.PI * 2); ctx.stroke();
-      });
-
-      // Escala dinamica
-      let maxCoord = 250;
-      list.forEach((p) => {
-        maxCoord = Math.max(maxCoord, Math.abs(p.x || 0) + 40, Math.abs(p.z || 0) + 40);
-      });
-
-      list.forEach((p) => {
-        const rx = W / 2 + ((p.x || 0) / maxCoord) * (W * 0.44);
-        const ry = H / 2 + ((p.z || 0) / maxCoord) * (H * 0.44);
-        ctx.beginPath();
-        ctx.fillStyle = p.inCar ? '#f59e0b' : (p.speaking ? '#22c55e' : '#00e5ff');
-        ctx.arc(rx, ry, 6, 0, Math.PI * 2);
-        ctx.fill();
+      ctx.strokeStyle = 'rgba(0,229,255,0.22)';
+      ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+      const range = 1200;
+      for (const p of players) {
+        const px = Math.max(12, Math.min(w - 12, (w / 2) + ((p.x || 0) / range) * (w / 2)));
+        const py = Math.max(12, Math.min(h - 12, (h / 2) + ((p.z || 0) / range) * (h / 2)));
+        ctx.fillStyle = p.inCar ? '#00e5ff' : '#22c55e';
+        ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#eef2ff';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(p.name, rx + 9, ry + 4);
-      });
-
-      if (!list.length) {
-        ctx.fillStyle = '#8b98b8';
-        ctx.font = '14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Nenhum jogador online no momento', W / 2, H / 2);
-        ctx.textAlign = 'left';
+        ctx.font = '11px system-ui';
+        ctx.fillText(p.name || p.id, px + 8, py + 4);
       }
     }
 
     function renderUsers(users) {
       const q = ($('userSearch').value || '').trim().toLowerCase();
-      const filtered = q
-        ? users.filter((u) =>
-            (u.name || '').toLowerCase().includes(q) ||
-            (u.lastDevice || '').toLowerCase().includes(q) ||
-            (u.key || '').toLowerCase().includes(q) ||
-            (u.gpu || '').toLowerCase().includes(q) ||
-            (u.network || '').toLowerCase().includes(q)
-          )
-        : users;
-      $('usersTbody').innerHTML = filtered.length
-        ? filtered.map((u) => {
-          const hw = [u.gpu, u.ramGb && u.ramGb !== '-' ? u.ramGb + ' RAM' : '', u.screen].filter(Boolean).join(' • ');
-          const net = u.network && u.network !== '-' ? u.network : '';
-          const netIcon = net.toLowerCase().includes('wi-fi') ? '📶' : (net.toLowerCase().includes('dados') ? '📱' : '🌐');
-          return `
-          <tr>
-            <td>
-              <b>${esc(u.name)}</b>
-              <div style="font-family:monospace;font-size:11px;color:var(--cyan)">${esc((u.key || '').slice(0, 18))}</div>
-            </td>
-            <td>${u.sessions || 0}</td>
-            <td>${fmtDur(u.totalPlaytimeSec)}</td>
-            <td>${u.maxSpeed || 0} km/h</td>
-            <td>${u.messagesSent || 0}</td>
-            <td><span class="pill pill-cyan">${esc(u.lastVersion || '-')} / OTA ${esc(u.lastOta || '-')}</span></td>
-            <td>
-              <div>${esc(u.lastDevice || '-')} <span style="color:var(--muted);font-size:11px">(${esc(u.lastOs || '-')})</span></div>
-              ${hw ? `<div style="font-size:11px;color:var(--muted)">${esc(hw)}</div>` : ''}
-              ${net ? `<div style="font-size:11px;color:var(--green)">${netIcon} ${esc(net)}</div>` : ''}
-            </td>
-            <td style="color:var(--muted)">${fmtTime(u.lastSeen)}</td>
-          </tr>`;
-        }).join('')
-        : '<tr><td colspan="8" style="color:var(--muted);text-align:center;">Nenhum jogador registrado ainda.</td></tr>';
-    }
-
-    function renderAll(d) {
-      lastData = d;
-      const s = d.summary;
-      const srv = d.server;
-
-      $('serverMeta').textContent = `Online • Uptime ${fmtDur(srv.uptimeSec)} • Atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
-      $('tabOnlineCnt').textContent = s.playersOnline;
-      $('tabUsersCnt').textContent = s.totalUsers;
-
-      $('kOnline').textContent = s.playersOnline;
-      $('kOnlineSub').textContent = `Pico: ${s.peakOnline} • Hoje: ${s.todayPeakOnline}`;
-      $('kViews').textContent = s.totalPageViews;
-      $('kViewsSub').textContent = `Hoje: ${s.todayPageViews} • Únicos: ${s.totalUniqueVisitors}`;
-      const conv = s.totalPageViews ? Math.round((s.totalDownloads / s.totalPageViews) * 100) : 0;
-      $('kDownloads').textContent = s.totalDownloads;
-      $('kDownloadsSub').textContent = `Hoje: ${s.todayDownloads} • Conv: ${conv}%`;
-      $('kUsers').textContent = s.totalUsers;
-      $('kUsersSub').textContent = `Sessões: ${s.totalGameSessions} (Hoje: ${s.todayGameSessions})`;
-      $('kChats').textContent = s.totalChatMessages;
-      $('kSharesSub').textContent = `Compartilhamentos: ${s.totalShares}`;
-      $('kUptime').textContent = fmtDur(srv.uptimeSec);
-      $('kMem').textContent = `RAM: ${srv.memoryMb} MB • Cap: ${srv.maxPlayers}`;
-
-      const pushPill = $('pushStatusPill');
-      if (pushPill) {
-        if (d.latestPush && d.latestPush.title) {
-          const dt = new Date(d.latestPush.ts || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-          pushPill.textContent = `Ativo: ${d.latestPush.title} (${dt})`;
-          pushPill.className = 'pill pill-green';
-        } else {
-          pushPill.textContent = 'Sem push ativo';
-          pushPill.className = 'pill pill-cyan';
-        }
-      }
-
-      const bonusListEl = $('bonusList');
-      if (bonusListEl) {
-        const bl = d.bonuses || [];
-        bonusListEl.innerHTML = bl.length
-          ? '<b>Bônus ativos na fila:</b><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">' + bl.map((b) => {
-              const cnt = (b.claimedBy || []).length;
-              const badge = cnt > 0
-                ? `<span class="pill pill-green">👁️ Resgatado por ${cnt}</span>`
-                : `<span class="pill pill-amber">⏳ Aguardando</span>`;
-              return `<div>${badge} <b>+R$ ${(b.amount || 0).toLocaleString('pt-BR')} / +${b.xp || 0} XP</b> → <code>${esc(b.targetDeviceId)}</code> <span style="color:var(--muted)">${esc(b.reason || '')}</span></div>`;
-            }).join('') + '</div>'
-          : 'Nenhum bônus ativo na fila.';
-      }
-
-      renderBarChart('hourlyChart', d.hourlySeries || [], 'hour');
-      renderBarChart('dailyChart', d.dailySeries || [], 'day');
-      renderProgressMap('devicesList', d.devices);
-      renderProgressMap('referrersList', d.referrers);
-
-      // Online
-      $('onlineCapacity').textContent = `${s.playersOnline} / ${srv.maxPlayers}`;
-      const online = d.onlinePlayers || [];
-      $('onlineTbody').innerHTML = online.length
-        ? online.map((p) => {
-          const net = p.network && p.network !== '-' ? p.network : '';
-          const netIcon = net.toLowerCase().includes('wi-fi') ? '📶' : (net.toLowerCase().includes('dados') ? '📱' : '🌐');
-          const hw = [p.gpu !== '-' ? p.gpu : '', p.ramGb !== '-' ? p.ramGb + ' RAM' : '', p.screen !== '-' ? p.screen : ''].filter(Boolean).join(' • ');
-          return `
-          <tr>
-            <td>
-              <b>${esc(p.name)}</b>
-              <div style="font-family:monospace;font-size:11px;color:var(--cyan);font-weight:700;cursor:pointer" title="Clique para enviar bônus a este jogador" onclick="selectBonusTarget('${esc(p.userKey || p.id)}')">${esc(p.userKey || p.id)} 🎁</div>
-            </td>
-            <td>
-              ${p.minimized ? '<span class="pill pill-purple">⏸️ Minimizado</span>' : (p.inCar ? '<span class="pill pill-amber">🏎️ Carro</span>' : '<span class="pill pill-cyan">🚶 A pé</span>')}
-              ${!p.minimized && p.speaking ? '<span class="pill pill-green">🔊 Mic</span>' : ''}
-            </td>
-            <td>${p.speedKmh} km/h</td>
-            <td>${fmtDur(p.sessionSec)}</td>
-            <td>
-              <div>${esc(p.device)} ${net ? `<span style="color:var(--green);font-size:11px">• ${netIcon} ${esc(net)}</span>` : ''}</div>
-              ${hw ? `<div style="font-size:11px;color:var(--muted)">${esc(hw)}</div>` : ''}
-            </td>
-            <td><button class="btn btn-danger btn-sm" onclick="kickPlayer('${esc(p.id)}','${esc(p.name)}')">Kick</button></td>
-          </tr>`;
-        }).join('')
-        : '<tr><td colspan="6" style="color:var(--muted);text-align:center;">Nenhum jogador online no momento.</td></tr>';
-      drawRadar(online);
-
-      // Users
-      renderUsers(d.users || []);
-
-      // Visitors
-      const visitors = d.visitors || [];
-      $('visitorsTbody').innerHTML = visitors.length
-        ? visitors.map((v) => `
-          <tr>
-            <td style="font-family:monospace;color:var(--cyan)">${esc(v.id.slice(0, 12))}</td>
-            <td>${esc(v.device)} <span style="color:var(--muted)">(${esc(v.os)})</span></td>
-            <td>${esc(v.browser)}</td>
-            <td><span class="pill pill-purple">${esc(v.referrer)}</span></td>
-            <td>${v.visits || 0}</td>
-            <td>${v.downloads || 0}</td>
-            <td style="color:var(--muted)">${esc(v.ip)}</td>
-            <td style="color:var(--muted)">${fmtTime(v.lastSeen)}</td>
-          </tr>`).join('')
-        : '<tr><td colspan="8" style="color:var(--muted);text-align:center;">Nenhuma visita registrada ainda.</td></tr>';
-
-      // Chats
-      const chats = d.recentChats || [];
-      $('chatFeed').innerHTML = chats.length
-        ? chats.map((c) => `
-          <div class="feed-item">
-            <div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>
-            <div class="feed-time">${fmtTime(c.ts)}</div>
-          </div>`).join('')
-        : '<div style="color:var(--muted);font-size:13px;">Nenhuma mensagem no chat ainda.</div>';
-
-      // Crashes
-      const crashes = d.crashReports || [];
-      $('tabCrashesCnt').textContent = crashes.length;
-      $('crashesTbody').innerHTML = crashes.length
-        ? crashes.map((cr) => `
-          <tr>
-            <td style="color:var(--muted);white-space:nowrap">${fmtTime(cr.ts)}</td>
-            <td>
-              <b>${esc(cr.playerName)}</b>
-              <div style="font-family:monospace;font-size:11px;color:var(--cyan)">${esc((cr.deviceId || '-').slice(0, 22))}</div>
-            </td>
-            <td>
-              <div>${esc(cr.device)} <span style="color:var(--muted)">(${esc(cr.os)})</span></div>
-              <div style="font-size:11px;color:var(--muted)">GPU: ${esc(cr.gpu)} • RAM: ${esc(cr.ramGb)} • ${esc(cr.screen)}</div>
-            </td>
-            <td><span class="pill pill-amber">${esc(cr.appVersion || '-')}</span></td>
-            <td>
-              <div style="font-weight:700;color:#fca5a5">${esc(cr.cause)}</div>
-              <div style="font-size:12px;color:var(--text);margin-top:2px">${esc(cr.reason)}</div>
-              ${cr.stack ? `<details style="margin-top:4px;font-size:11px;color:var(--muted)"><summary style="cursor:pointer">Stack trace</summary><pre style="white-space:pre-wrap;margin:4px 0 0">${esc(cr.stack)}</pre></details>` : ''}
-            </td>
-          </tr>`).join('')
-        : '<tr><td colspan="5" style="color:var(--muted);text-align:center;">Nenhum travamento registrado até o momento.</td></tr>';
-
-      // Events
-      const events = d.recentEvents || [];
-      const iconMap = { web: '🌐', download: '📥', share: '📤', join: '🟢', leave: '🔴', game: '🎮', admin: '🛡️', crash: '🐛' };
-      $('eventsFeed').innerHTML = events.length
-        ? events.map((ev) => `
-          <div class="feed-item">
+      const filtered = q ? users.filter((u) =>
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.lastDevice || '').toLowerCase().includes(q) ||
+        (u.lastOs || '').toLowerCase().includes(q) ||
+        (u.key || '').toLowerCase().includes(q)
+      ) : users;
+      const el = $('usersList');
+      if (!filtered.length) { el.innerHTML = '<div class="card-sub">Nenhum jogador encontrado.</div>'; return; }
+      el.innerHTML = filtered.slice(0, 60).map((u) => `
+        <div class="item-card">
+          <div class="item-top">
             <div>
-              <b>${iconMap[ev.type] || '•'} ${esc(ev.label)}</b>
-              <div style="font-size:12px;color:var(--muted)">${esc(ev.detail)} ${ev.ip && ev.ip !== '-' ? '• ' + esc(ev.ip) : ''}</div>
+              <div class="item-name">${esc(u.name)}</div>
+              <div class="item-meta">${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')}</div>
             </div>
-            <div class="feed-time">${fmtTime(ev.ts)}</div>
-          </div>`).join('')
-        : '<div style="color:var(--muted);font-size:13px;">Sem eventos recentes.</div>';
+            <span class="pill pill-purple">${u.sessions || 0} sessões</span>
+          </div>
+          <div class="item-meta">⏱ ${fmtDur(u.totalPlaytimeSec)} • 🏎️ ${u.maxSpeed || 0} km/h • 💬 ${u.messagesSent || 0} • ${fmtTime(u.lastSeen)}</div>
+        </div>
+      `).join('');
     }
 
     async function fetchStats() {
       try {
-        const data = await api('/api/admin/stats');
-        renderAll(data);
-      } catch (err) {
-        $('serverMeta').textContent = 'Reconectando ao servidor...';
-      }
+        const d = await api('/api/admin/stats');
+        lastData = d;
+        const s = d.summary || {};
+        const srv = d.server || {};
+
+        $('serverMeta').textContent = `Up ${fmtDur(srv.uptimeSec)} • ${srv.memoryMb || 0} MB • Checkpoints: ${d.checkpointsCount || 0}`;
+        $('kOnline').textContent = s.onlineNow || 0;
+        $('kOnlineSub').textContent = `Pico: ${s.peakOnline || 0} (hoje ${s.todayPeakOnline || 0})`;
+        $('kViews').textContent = s.totalPageViews || 0;
+        $('kViewsSub').textContent = `Hoje: ${s.todayPageViews || 0} • Únicos: ${s.totalUniqueVisitors || 0}`;
+        $('kDownloads').textContent = s.totalDownloads || 0;
+        const conv = s.totalPageViews ? Math.round(((s.totalDownloads || 0) / s.totalPageViews) * 100) : 0;
+        $('kDownloadsSub').textContent = `Hoje: ${s.todayDownloads || 0} • Conv: ${conv}%`;
+        $('kUsers').textContent = s.totalUsers || 0;
+        $('kUsersSub').textContent = `Sessões: ${s.totalGameSessions || 0}`;
+        $('kChats').textContent = s.totalChatMessages || 0;
+        $('kSharesSub').textContent = `Shares: ${s.totalShares || 0}`;
+        $('kUptime').textContent = fmtDur(srv.uptimeSec);
+        $('kMem').textContent = `RAM: ${srv.memoryMb || 0} MB`;
+
+        document.querySelectorAll('.cnt-online').forEach((el) => el.textContent = s.onlineNow || 0);
+        document.querySelectorAll('.cnt-users').forEach((el) => el.textContent = s.totalUsers || 0);
+        const crashLen = (d.crashReports || []).length;
+        document.querySelectorAll('.cnt-crashes').forEach((el) => el.textContent = crashLen);
+        document.querySelectorAll('.cnt-crashes-badge').forEach((el) => {
+          el.textContent = crashLen;
+          el.classList.toggle('hidden', crashLen === 0);
+        });
+        $('onlineCapacity').textContent = `${s.onlineNow || 0} / ${srv.maxPlayers || 64}`;
+
+        // Manutenção
+        const maint = d.maintenance || { enabled: false, message: '' };
+        $('maintBanner').classList.toggle('hidden', !maint.enabled);
+        $('maintPill').textContent = maint.enabled ? 'EM MANUTENÇÃO' : 'Servidor Aberto';
+        $('maintPill').className = 'pill ' + (maint.enabled ? 'pill-red' : 'pill-green');
+        if (!$('maintMsgInput').value && maint.message) $('maintMsgInput').value = maint.message;
+
+        // Push status
+        if (d.latestPush && d.latestPush.body) {
+          $('pushStatusPill').textContent = 'Ativo';
+          $('pushStatusPill').className = 'pill pill-green';
+          $('pushFeedback').textContent = `Ativo: "${d.latestPush.title}" — ${d.latestPush.body}`;
+        } else {
+          $('pushStatusPill').textContent = 'Sem push';
+          $('pushStatusPill').className = 'pill pill-cyan';
+        }
+
+        // Bônus list
+        const bonuses = d.bonuses || [];
+        $('bonusList').innerHTML = bonuses.length ? bonuses.slice(0, 8).map((b) => `
+          <div class="item-card">
+            <div class="item-top">
+              <div class="item-name">+R$ ${(b.amount || 0).toLocaleString('pt-BR')} / +${b.xp || 0} XP</div>
+              <span class="pill pill-amber">${esc(b.targetDeviceId)}</span>
+            </div>
+            <div class="item-meta">${esc(b.reason || '')} • Resgatado por ${(b.claimedBy || []).length}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhum bônus na fila.</div>';
+
+        // Banimentos
+        const bans = d.bans || [];
+        $('bansCount').textContent = bans.length;
+        $('bansList').innerHTML = bans.length ? bans.map((b) => `
+          <div class="item-card">
+            <div class="item-top">
+              <div>
+                <div class="item-name">${esc(b.name || b.target)}</div>
+                <div class="item-meta">Alvo: ${esc(b.target)} • ${fmtTime(b.ts)}</div>
+              </div>
+              <button class="btn btn-sm btn-green" onclick="unbanEntry('${esc(b.id)}')">Desbanir</button>
+            </div>
+            <div class="item-meta">Motivo: ${esc(b.reason || '-')}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhum jogador banido.</div>';
+
+        // Gráficos & listas
+        renderBarChart('hourlyChart', d.hourlySeries || [], 'label');
+        renderBarChart('dailyChart', d.dailySeries || [], 'label');
+        renderProgressList('devicesList', d.devices);
+        renderProgressList('referrersList', d.referrers);
+
+        // Online cards (mobile-first!)
+        const online = d.onlinePlayers || [];
+        $('onlineCards').innerHTML = online.length ? online.map((p) => `
+          <div class="item-card">
+            <div class="item-top">
+              <div>
+                <div class="item-name">${esc(p.name)} <span style="font-size:11px;color:var(--muted)">(${esc(p.deviceId || p.id)})</span></div>
+                <div class="item-meta">${esc(p.device || '-')} (${esc(p.os || '-')}) • ${fmtDur(p.onlineSec)} • ${p.speed || 0} km/h</div>
+              </div>
+              <span class="pill ${p.inCar ? 'pill-cyan' : 'pill-green'}">${p.inCar ? '🚗 ' + esc(p.carType || 'Carro') : '🚶 A pé'}</span>
+            </div>
+            <div class="item-actions">
+              <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(p.deviceId || p.id)}')">🎁 Bônus</button>
+              <button class="btn btn-sm btn-secondary" onclick="dmPlayer('${esc(p.id)}','${esc(p.name)}')">📩 DM</button>
+              <button class="btn btn-sm btn-amber" onclick="kickPlayer('${esc(p.id)}','${esc(p.name)}')">👢 Kick</button>
+              <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('${esc(p.id)}','${esc(p.deviceId || p.ip || p.id)}','${esc(p.name)}')">🚫 Ban</button>
+            </div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhum jogador conectado agora.</div>';
+
+        if (!$('tab-online').classList.contains('hidden')) drawRadar(online);
+
+        // Usuários
+        renderUsers(d.users || []);
+
+        // Visitantes web
+        const visitors = d.visitors || [];
+        $('visitorsList').innerHTML = visitors.length ? visitors.slice(0, 40).map((v) => `
+          <div class="item-card">
+            <div class="item-top">
+              <div class="item-name">${esc(v.device || '-')} • ${esc(v.os || '-')}</div>
+              <span class="pill ${v.downloads ? 'pill-green' : 'pill-cyan'}">${v.downloads || 0} DL • ${v.visits || 0} visitas</span>
+            </div>
+            <div class="item-meta">${esc(v.browser || '-')} • Origem: ${esc(v.referrer || 'direto')} • ${fmtTime(v.lastSeen)}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhuma visita registrada ainda.</div>';
+
+        // Crashes
+        const crashes = d.crashReports || [];
+        $('crashesList').innerHTML = crashes.length ? crashes.slice(0, 40).map((c) => `
+          <div class="item-card">
+            <div class="item-top">
+              <div class="item-name">${esc(c.playerName || 'Jogador')} <span style="font-size:11px;color:var(--muted)">(${esc(c.deviceId || '-')})</span></div>
+              <span class="pill pill-red">${esc(c.cause || 'Crash')}</span>
+            </div>
+            <div class="item-meta">${esc(c.device || '-')} • ${esc(c.gpu || '-')} • RAM ${esc(c.ramGb || '?')} GB • v${esc(c.appVersion || '-')}</div>
+            <div class="item-meta" style="color:#fecaca">${esc(c.reason || '-')}</div>
+            <div class="item-meta">${fmtTime(c.ts)}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhum travamento reportado! 🎉</div>';
+
+        // Chat & Eventos
+        const chats = d.recentChats || [];
+        $('chatFeed').innerHTML = chats.length ? chats.map((c) => `
+          <div class="feed-item">
+            <div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>
+            <div class="feed-time">${fmtTime(c.ts)}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Sem mensagens recentes.</div>';
+
+        const evs = d.recentEvents || [];
+        $('eventsFeed').innerHTML = evs.length ? evs.map((e) => `
+          <div class="feed-item">
+            <div><span class="pill pill-purple" style="margin-right:5px">${esc(e.type)}</span><b>${esc(e.label)}</b><div class="item-meta">${esc(e.detail || '')}</div></div>
+            <div class="feed-time">${fmtTime(e.ts)}</div>
+          </div>
+        `).join('') : '<div class="card-sub">Sem eventos recentes.</div>';
+
+      } catch (_) {}
     }
 
     if (token) enterApp();

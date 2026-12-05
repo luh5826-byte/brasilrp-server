@@ -105,6 +105,8 @@ function createDefaultStore() {
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
     bonuses: [],        // [{ id, targetDeviceId, amount, xp, reason, ts, claimedBy, seenDetails }]
+    bans: [],           // [{ id, target, name, reason, ts }]
+    maintenance: { enabled: false, message: 'Servidor em manutenção rápida. Voltamos em instantes!' },
     rec: createDefaultRecStore(),
     miside: createDefaultMisideStore()
   };
@@ -766,7 +768,10 @@ function buildAdminDashboardData() {
     recentEvents: store.recentEvents.slice(0, 80),
     crashReports: (store.crashReports || []).slice(0, 100),
     latestPush: store.latestPush || null,
-    bonuses: (store.bonuses || []).slice(0, 25)
+    bonuses: (store.bonuses || []).slice(0, 25),
+    bans: (store.bans || []).slice(0, 100),
+    maintenance: store.maintenance || { enabled: false, message: 'Servidor em manutenção rápida. Voltamos em instantes!' },
+    checkpointsCount: Object.keys(store.checkpoints || {}).length
   };
 }
 
@@ -804,7 +809,9 @@ const server = http.createServer(async (req, res) => {
       totalUsers: Object.keys(store.users).length,
       totalPageViews: store.totals.pageViews,
       totalDownloads: store.totals.downloadClicks,
-      uptimeSec: Math.floor(process.uptime())
+      uptimeSec: Math.floor(process.uptime()),
+      maintenance: !!(store.maintenance && store.maintenance.enabled),
+      maintenanceMessage: (store.maintenance && store.maintenance.message) || ''
     });
     return;
   }
@@ -2068,6 +2075,107 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, { ok: true });
       return;
     }
+
+    if (pathname === '/api/admin/ban' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(store.bans)) store.bans = [];
+      let target = String(body.target || '').trim().slice(0, 80);
+      let name = String(body.name || '').trim().slice(0, 32);
+      const reason = String(body.reason || 'Banido pela administração.').trim().slice(0, 140);
+      const playerId = String(body.playerId || '').trim();
+      if (playerId && players.has(playerId)) {
+        const p = players.get(playerId);
+        if (!target) target = p.deviceId || p.ip || p.id;
+        if (!name) name = p.name;
+        safeSend(p.ws, { type: 'error', message: 'Você foi banido: ' + reason });
+        try { p.ws.close(4003, reason); } catch (_) {}
+      }
+      if (!target) return sendJson(res, 400, { ok: false, error: 'Informe um ID de dispositivo, IP ou jogador.' });
+      // Desconectar qualquer jogador online com mesmo deviceId ou IP
+      for (const [, op] of players.entries()) {
+        if (op.deviceId === target || op.ip === target) {
+          safeSend(op.ws, { type: 'error', message: 'Você foi banido: ' + reason });
+          try { op.ws.close(4003, reason); } catch (_) {}
+        }
+      }
+      const existing = store.bans.find((b) => b && b.target === target);
+      if (!existing) {
+        store.bans.unshift({ id: 'ban_' + Date.now(), target, name: name || target, reason, ts: Date.now() });
+        if (store.bans.length > 200) store.bans.length = 200;
+      } else {
+        existing.reason = reason;
+        existing.ts = Date.now();
+      }
+      saveStoreNow();
+      logEvent('admin', 'Jogador banido', `${name || target} (${target}) • ${reason}`, getClientIp(req));
+      sendJson(res, 200, { ok: true, bans: store.bans });
+      return;
+    }
+
+    if (pathname === '/api/admin/unban' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const idOrTarget = String(body.id || body.target || '').trim();
+      if (!Array.isArray(store.bans)) store.bans = [];
+      const before = store.bans.length;
+      store.bans = store.bans.filter((b) => b && b.id !== idOrTarget && b.target !== idOrTarget);
+      saveStoreNow();
+      logEvent('admin', 'Banimento removido', idOrTarget, getClientIp(req));
+      sendJson(res, 200, { ok: true, removed: before - store.bans.length, bans: store.bans });
+      return;
+    }
+
+    if (pathname === '/api/admin/maintenance' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const enabled = !!body.enabled;
+      const message = String(body.message || (store.maintenance && store.maintenance.message) || 'Servidor em manutenção rápida. Voltamos em instantes!').trim().slice(0, 160);
+      store.maintenance = { enabled, message, updatedAt: Date.now() };
+      saveStoreNow();
+      if (enabled) {
+        broadcast({
+          type: 'chat',
+          from: 'admin',
+          name: '🛠️ [MANUTENÇÃO]',
+          text: message,
+          scope: 'global',
+          x: 0,
+          z: 0,
+          ts: Date.now()
+        });
+      }
+      logEvent('admin', enabled ? 'Manutenção ATIVADA' : 'Manutenção DESATIVADA', message, getClientIp(req));
+      sendJson(res, 200, { ok: true, maintenance: store.maintenance });
+      return;
+    }
+
+    if (pathname === '/api/admin/dm' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const targetId = String(body.id || '').trim();
+      const text = String(body.text || '').trim().slice(0, 180);
+      if (!targetId || !text) return sendJson(res, 400, { ok: false, error: 'Informe jogador e mensagem.' });
+      const target = players.get(targetId);
+      if (!target) return sendJson(res, 404, { ok: false, error: 'Jogador não está online.' });
+      safeSend(target.ws, {
+        type: 'chat',
+        from: 'admin',
+        name: '📩 [ADMIN → VOCÊ]',
+        text,
+        scope: 'private',
+        x: target.x || 0,
+        z: target.z || 0,
+        ts: Date.now()
+      });
+      logEvent('admin', 'DM enviada', `Para ${target.name}: ${text}`, getClientIp(req));
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/api/admin/chat/clear' && req.method === 'POST') {
+      store.recentChats = [];
+      saveStoreNow();
+      logEvent('admin', 'Chat limpo', 'Histórico recente de chat limpo pelo painel', getClientIp(req));
+      sendJson(res, 200, { ok: true });
+      return;
+    }
   }
 
   sendJson(res, 404, { error: 'Rota nao encontrada' });
@@ -2077,13 +2185,24 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server });
 
 wss.on('connection', (ws, req) => {
+  const ip = getClientIp(req);
+  if (store.maintenance && store.maintenance.enabled) {
+    safeSend(ws, { type: 'error', message: store.maintenance.message || 'Servidor em manutenção.' });
+    ws.close(4002, 'Manutenção');
+    return;
+  }
+  const ipBan = (store.bans || []).find((b) => b && b.target === ip);
+  if (ipBan) {
+    safeSend(ws, { type: 'error', message: 'Você está banido: ' + (ipBan.reason || 'Acesso bloqueado.') });
+    ws.close(4003, 'Banido');
+    return;
+  }
   if (players.size >= MAX_PLAYERS) {
     safeSend(ws, { type: 'error', message: 'Servidor lotado.' });
     ws.close();
     return;
   }
 
-  const ip = getClientIp(req);
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
   const id = 'p' + (nextId++);
   const now = Date.now();
