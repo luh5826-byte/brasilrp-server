@@ -394,6 +394,77 @@
     }
     .feed-time { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 
+    /* MODAL / BOTTOM SHEET MOBILE-FIRST (HISTÓRICO POR DISPOSITIVO) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(4, 7, 15, 0.82);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-width: 640px;
+      max-height: 88vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px 22px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.65);
+    }
+    .modal-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .modal-body {
+      padding: 14px 16px calc(18px + var(--safe-b));
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .spec-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .spec-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .spec-val { font-size: 12.5px; font-weight: 800; color: var(--text); word-break: break-word; margin-top: 2px; }
+    .timeline { display: flex; flex-direction: column; gap: 7px; }
+    .tl-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--cyan);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+    }
+    .tl-item.t-download, .tl-item.t-session { border-left-color: var(--green); }
+    .tl-item.t-crash, .tl-item.t-app_closed { border-left-color: var(--red); }
+    .tl-item.t-app_minimized { border-left-color: var(--amber); }
+    .tl-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+    @media (min-width: 768px) {
+      .modal-backdrop { align-items: center; padding: 20px; }
+      .modal-sheet { border-radius: 20px; max-height: 84vh; }
+      .spec-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
     /* TOAST */
     .toast {
       position: fixed;
@@ -804,6 +875,20 @@
     </nav>
   </div>
 
+  <!-- MODAL HISTÓRICO INDIVIDUAL POR DISPOSITIVO -->
+  <div id="deviceModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="card-title" id="devModalTitle">📱 Histórico do Dispositivo</div>
+          <div class="card-sub" id="devModalSub">Carregando...</div>
+        </div>
+        <button class="icon-btn" id="btnCloseDevModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body" id="devModalBody"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1189,19 +1274,121 @@
       ) : users;
       const el = $('usersList');
       if (!filtered.length) { el.innerHTML = '<div class="card-sub">Nenhum jogador encontrado.</div>'; return; }
-      el.innerHTML = filtered.slice(0, 60).map((u) => `
+      el.innerHTML = filtered.slice(0, 60).map((u) => {
+        const histCount = (u.accessHistory || []).length;
+        return `
         <div class="item-card">
           <div class="item-top">
             <div>
-              <div class="item-name">${esc(u.name)}</div>
-              <div class="item-meta">${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')}</div>
+              <div class="item-name">${esc(u.name)} <span style="font-size:11px;color:var(--muted)">(${esc(u.key)})</span></div>
+              <div class="item-meta">${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')} (OTA ${esc(u.lastOta || '-')})</div>
             </div>
             <span class="pill pill-purple">${u.sessions || 0} sessões</span>
           </div>
-          <div class="item-meta">⏱ ${fmtDur(u.totalPlaytimeSec)} • 🏎️ ${u.maxSpeed || 0} km/h • 💬 ${u.messagesSent || 0} • ${fmtTime(u.lastSeen)}</div>
+          <div class="item-meta">⏱ ${fmtDur(u.totalPlaytimeSec)} • 🏎️ ${u.maxSpeed || 0} km/h • 💬 ${u.messagesSent || 0} • Último: ${fmtTime(u.lastSeen)}</div>
+          <div class="item-actions">
+            <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(u.key)}')">📜 Histórico (${histCount || u.sessions || 1})</button>
+            <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(u.key)}')">🎁 Bônus</button>
+            <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('','${esc(u.key)}','${esc(u.name)}')">🚫 Ban</button>
+          </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
+
+    // Modal de Histórico Individual por Dispositivo
+    function closeDevModal() { $('deviceModal').classList.add('hidden'); }
+    $('btnCloseDevModal').addEventListener('click', closeDevModal);
+    $('deviceModal').addEventListener('click', (e) => { if (e.target === $('deviceModal')) closeDevModal(); });
+
+    window.openDeviceHistory = async function(kind, id) {
+      $('deviceModal').classList.remove('hidden');
+      $('devModalTitle').textContent = kind === 'web' ? '🌐 Histórico do Visitante' : '📱 Histórico do Dispositivo';
+      $('devModalSub').textContent = id;
+      $('devModalBody').innerHTML = '<div class="card-sub">Carregando histórico individual...</div>';
+      try {
+        const r = await api(`/api/admin/device-history?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+        if (!r.ok) {
+          $('devModalBody').innerHTML = `<div class="card-sub" style="color:#fca5a5">${esc(r.error || 'Não encontrado')}</div>`;
+          return;
+        }
+        const dev = r.device || {};
+        const hist = r.history || [];
+        const crashes = r.crashes || [];
+        $('devModalTitle').textContent = kind === 'web'
+          ? `🌐 ${dev.device || 'Dispositivo Web'} (${dev.os || '-'})`
+          : `📱 ${dev.name || 'Jogador'} • ${dev.lastDevice || 'Android'}`;
+        $('devModalSub').textContent = `ID: ${id} • IP: ${dev.lastIp || dev.ip || '-'}`;
+
+        const specs = kind === 'web' ? [
+          ['ID Visitante', id],
+          ['Aparelho / OS', `${dev.device || '-'} (${dev.os || '-'})`],
+          ['Navegador', dev.browser || '-'],
+          ['Tela', dev.screen || '-'],
+          ['Origem', dev.referrer || 'direto'],
+          ['Visitas / DLs', `${dev.visits || 0} visitas • ${dev.downloads || 0} DLs`],
+          ['1º Acesso', fmtTime(dev.firstSeen)],
+          ['Último Acesso', fmtTime(dev.lastSeen)]
+        ] : [
+          ['ID Dispositivo', id],
+          ['Nomes Usados', (dev.namesHistory || [dev.name]).join(', ')],
+          ['Aparelho / OS', `${dev.lastDevice || '-'} (${dev.lastOs || '-'})`],
+          ['Versão / OTA', `v${dev.lastVersion || '-'} • OTA ${dev.lastOta || '-'}`],
+          ['GPU / RAM', `${dev.gpu || '-'} • ${dev.ramGb || '-'} GB`],
+          ['Rede / Tela', `${dev.network || '-'} • ${dev.screen || '-'}`],
+          ['Sessões / Tempo', `${dev.sessions || 0} sessões • ${fmtDur(dev.totalPlaytimeSec)}`],
+          ['1º / Último', `${fmtTime(dev.firstSeen)} → ${fmtTime(dev.lastSeen)}`]
+        ];
+
+        const actionsHtml = kind === 'game' ? `
+          <div class="row-2">
+            <button class="btn btn-sm btn-green" onclick="closeDevModal();selectBonusTarget('${esc(id)}')">🎁 Enviar Bônus</button>
+            <button class="btn btn-sm btn-danger" onclick="closeDevModal();banOnlinePlayer('','${esc(id)}','${esc(dev.name || id)}')">🚫 Banir Dispositivo</button>
+          </div>
+        ` : '';
+
+        const histHtml = hist.length ? hist.map((h) => `
+          <div class="tl-item t-${esc(h.type || 'info')}">
+            <div class="tl-top">
+              <b>${esc(h.label || h.type)}</b>
+              <span class="feed-time">${fmtTime(h.ts)}</span>
+            </div>
+            <div class="item-meta">
+              ${h.version ? `v${esc(h.version)}` : ''}${h.ota && h.ota !== '-' ? ` • OTA ${esc(h.ota)}` : ''}${h.ip ? ` • IP ${esc(h.ip)}` : ''}${h.detail ? ` • ${esc(h.detail)}` : ''}
+            </div>
+          </div>
+        `).join('') : '<div class="card-sub">Nenhum acesso individual registrado a partir desta atualização ainda (os próximos acessos aparecerão aqui com data e hora exatas).</div>';
+
+        const crashesHtml = crashes.length ? `
+          <div>
+            <div class="card-title" style="margin-bottom:6px;color:#fca5a5">🐛 Crashes deste Dispositivo (${crashes.length})</div>
+            <div class="timeline">
+              ${crashes.map((c) => `
+                <div class="tl-item t-crash">
+                  <div class="tl-top"><b>${esc(c.cause || 'Crash')}</b><span class="feed-time">${fmtTime(c.ts)}</span></div>
+                  <div class="item-meta">${esc(c.reason || '-')} • v${esc(c.appVersion || '-')}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : '';
+
+        $('devModalBody').innerHTML = `
+          ${actionsHtml}
+          <div class="spec-grid">
+            ${specs.map(([l, v]) => `<div class="spec-box"><div class="spec-lbl">${esc(l)}</div><div class="spec-val">${esc(v)}</div></div>`).join('')}
+          </div>
+          <div>
+            <div class="card-title" style="margin-bottom:8px;">📜 Linha do Tempo de Acessos (${hist.length})</div>
+            <div class="timeline">${histHtml}</div>
+          </div>
+          ${crashesHtml}
+        `;
+      } catch (_) {
+        $('devModalBody').innerHTML = '<div class="card-sub" style="color:#fca5a5">Erro ao carregar histórico.</div>';
+      }
+    };
+    window.closeDevModal = closeDevModal;
 
     async function fetchStats() {
       try {
@@ -1209,31 +1396,33 @@
         lastData = d;
         const s = d.summary || {};
         const srv = d.server || {};
+        const onlineNow = s.playersOnline != null ? s.playersOnline : (d.onlinePlayers || []).length;
+        const totalUsers = s.totalUsers != null ? s.totalUsers : (d.users || []).length;
 
         $('serverMeta').textContent = `Up ${fmtDur(srv.uptimeSec)} • ${srv.memoryMb || 0} MB • Checkpoints: ${d.checkpointsCount || 0}`;
-        $('kOnline').textContent = s.onlineNow || 0;
+        $('kOnline').textContent = onlineNow;
         $('kOnlineSub').textContent = `Pico: ${s.peakOnline || 0} (hoje ${s.todayPeakOnline || 0})`;
         $('kViews').textContent = s.totalPageViews || 0;
         $('kViewsSub').textContent = `Hoje: ${s.todayPageViews || 0} • Únicos: ${s.totalUniqueVisitors || 0}`;
         $('kDownloads').textContent = s.totalDownloads || 0;
         const conv = s.totalPageViews ? Math.round(((s.totalDownloads || 0) / s.totalPageViews) * 100) : 0;
         $('kDownloadsSub').textContent = `Hoje: ${s.todayDownloads || 0} • Conv: ${conv}%`;
-        $('kUsers').textContent = s.totalUsers || 0;
+        $('kUsers').textContent = totalUsers;
         $('kUsersSub').textContent = `Sessões: ${s.totalGameSessions || 0}`;
         $('kChats').textContent = s.totalChatMessages || 0;
         $('kSharesSub').textContent = `Shares: ${s.totalShares || 0}`;
         $('kUptime').textContent = fmtDur(srv.uptimeSec);
         $('kMem').textContent = `RAM: ${srv.memoryMb || 0} MB`;
 
-        document.querySelectorAll('.cnt-online').forEach((el) => el.textContent = s.onlineNow || 0);
-        document.querySelectorAll('.cnt-users').forEach((el) => el.textContent = s.totalUsers || 0);
+        document.querySelectorAll('.cnt-online').forEach((el) => el.textContent = onlineNow);
+        document.querySelectorAll('.cnt-users').forEach((el) => el.textContent = totalUsers);
         const crashLen = (d.crashReports || []).length;
         document.querySelectorAll('.cnt-crashes').forEach((el) => el.textContent = crashLen);
         document.querySelectorAll('.cnt-crashes-badge').forEach((el) => {
           el.textContent = crashLen;
           el.classList.toggle('hidden', crashLen === 0);
         });
-        $('onlineCapacity').textContent = `${s.onlineNow || 0} / ${srv.maxPlayers || 64}`;
+        $('onlineCapacity').textContent = `${onlineNow} / ${srv.maxPlayers || 64}`;
 
         // Manutenção
         const maint = d.maintenance || { enabled: false, message: '' };
@@ -1281,30 +1470,34 @@
         `).join('') : '<div class="card-sub">Nenhum jogador banido.</div>';
 
         // Gráficos & listas
-        renderBarChart('hourlyChart', d.hourlySeries || [], 'label');
-        renderBarChart('dailyChart', d.dailySeries || [], 'label');
+        renderBarChart('hourlyChart', d.hourlySeries || [], 'hour');
+        renderBarChart('dailyChart', d.dailySeries || [], 'day');
         renderProgressList('devicesList', d.devices);
         renderProgressList('referrersList', d.referrers);
 
         // Online cards (mobile-first!)
         const online = d.onlinePlayers || [];
-        $('onlineCards').innerHTML = online.length ? online.map((p) => `
+        $('onlineCards').innerHTML = online.length ? online.map((p) => {
+          const devKey = p.userKey || p.id;
+          return `
           <div class="item-card">
             <div class="item-top">
               <div>
-                <div class="item-name">${esc(p.name)} <span style="font-size:11px;color:var(--muted)">(${esc(p.deviceId || p.id)})</span></div>
-                <div class="item-meta">${esc(p.device || '-')} (${esc(p.os || '-')}) • ${fmtDur(p.onlineSec)} • ${p.speed || 0} km/h</div>
+                <div class="item-name">${esc(p.name)} <span style="font-size:11px;color:var(--muted)">(${esc(devKey)})</span></div>
+                <div class="item-meta">${esc(p.device || '-')} (${esc(p.os || '-')}) • ${fmtDur(p.sessionSec)} • ${p.speedKmh || 0} km/h</div>
               </div>
-              <span class="pill ${p.inCar ? 'pill-cyan' : 'pill-green'}">${p.inCar ? '🚗 ' + esc(p.carType || 'Carro') : '🚶 A pé'}</span>
+              <span class="pill ${p.minimized ? 'pill-amber' : (p.inCar ? 'pill-cyan' : 'pill-green')}">${p.minimized ? '⏸ 2º Plano' : (p.inCar ? '🚗 Carro' : '🚶 A pé')}</span>
             </div>
             <div class="item-actions">
-              <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(p.deviceId || p.id)}')">🎁 Bônus</button>
+              <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(devKey)}')">📜 Histórico</button>
+              <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(devKey)}')">🎁 Bônus</button>
               <button class="btn btn-sm btn-secondary" onclick="dmPlayer('${esc(p.id)}','${esc(p.name)}')">📩 DM</button>
               <button class="btn btn-sm btn-amber" onclick="kickPlayer('${esc(p.id)}','${esc(p.name)}')">👢 Kick</button>
-              <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('${esc(p.id)}','${esc(p.deviceId || p.ip || p.id)}','${esc(p.name)}')">🚫 Ban</button>
+              <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('${esc(p.id)}','${esc(devKey)}','${esc(p.name)}')">🚫 Ban</button>
             </div>
           </div>
-        `).join('') : '<div class="card-sub">Nenhum jogador conectado agora.</div>';
+        `;
+        }).join('') : '<div class="card-sub">Nenhum jogador conectado agora.</div>';
 
         if (!$('tab-online').classList.contains('hidden')) drawRadar(online);
 
@@ -1313,15 +1506,21 @@
 
         // Visitantes web
         const visitors = d.visitors || [];
-        $('visitorsList').innerHTML = visitors.length ? visitors.slice(0, 40).map((v) => `
+        $('visitorsList').innerHTML = visitors.length ? visitors.slice(0, 40).map((v) => {
+          const histCount = (v.accessHistory || []).length;
+          return `
           <div class="item-card">
             <div class="item-top">
               <div class="item-name">${esc(v.device || '-')} • ${esc(v.os || '-')}</div>
               <span class="pill ${v.downloads ? 'pill-green' : 'pill-cyan'}">${v.downloads || 0} DL • ${v.visits || 0} visitas</span>
             </div>
             <div class="item-meta">${esc(v.browser || '-')} • Origem: ${esc(v.referrer || 'direto')} • ${fmtTime(v.lastSeen)}</div>
+            <div class="item-actions">
+              <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('web','${esc(v.id)}')">📜 Ver Acessos (${histCount || v.visits || 1})</button>
+            </div>
           </div>
-        `).join('') : '<div class="card-sub">Nenhuma visita registrada ainda.</div>';
+        `;
+        }).join('') : '<div class="card-sub">Nenhuma visita registrada ainda.</div>';
 
         // Crashes
         const crashes = d.crashReports || [];

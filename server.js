@@ -489,6 +489,13 @@ function updatePeakOnline() {
   if (count > h.peakOnline) { h.peakOnline = count; markDirty(); }
 }
 
+function pushDeviceAccess(targetObj, entry, maxLen = 40) {
+  if (!targetObj) return;
+  if (!Array.isArray(targetObj.accessHistory)) targetObj.accessHistory = [];
+  targetObj.accessHistory.unshift(Object.assign({ ts: Date.now() }, entry));
+  if (targetObj.accessHistory.length > maxLen) targetObj.accessHistory.length = maxLen;
+}
+
 function upsertUserRecord(player, isNewSession = false) {
   const key = (player.deviceId || ('name:' + player.name)).slice(0, 64);
   player.userKey = key;
@@ -509,7 +516,8 @@ function upsertUserRecord(player, isNewSession = false) {
       lastOta: player.otaVersion || '-',
       lastIp: maskIp(player.ip),
       messagesSent: 0,
-      maxSpeed: 0
+      maxSpeed: 0,
+      accessHistory: []
     };
     store.users[key] = u;
   }
@@ -539,6 +547,15 @@ function upsertUserRecord(player, isNewSession = false) {
     pushUnique(d.uniquePlayers, key);
     const h = getHourlyBucket(now);
     h.gameSessions += 1;
+    pushDeviceAccess(u, {
+      ts: now,
+      type: 'session',
+      label: 'Entrou no Multiplayer',
+      version: u.lastVersion,
+      ota: u.lastOta,
+      ip: u.lastIp,
+      detail: u.name
+    });
   }
   markDirty();
   return u;
@@ -1011,7 +1028,8 @@ const server = http.createServer(async (req, res) => {
         browser: uaInfo.browser,
         referrer: refHost,
         ip: maskIp(ip),
-        screen: String(body.screen || '').slice(0, 24)
+        screen: String(body.screen || '').slice(0, 24),
+        accessHistory: []
       };
       store.uniqueVisitors[visitorId] = v;
       // Limite de seguranca para memoria/disco
@@ -1032,17 +1050,20 @@ const server = http.createServer(async (req, res) => {
       pushUnique(d.uniqueVisitors, visitorId);
       store.referrers[refHost] = (store.referrers[refHost] || 0) + 1;
       store.devices[uaInfo.os] = (store.devices[uaInfo.os] || 0) + 1;
+      pushDeviceAccess(v, { ts: now, type: 'web', label: 'Visita no Site', version: String(body.version || '').slice(0, 24), ip: maskIp(ip), detail: `Origem: ${refHost}` }, 30);
       logEvent('web', 'Visita no site', `${uaInfo.device} (${uaInfo.browser}) • Origem: ${refHost}`, ip);
     } else if (event === 'download_click') {
       store.totals.downloadClicks += 1;
       v.downloads += 1;
       d.downloads += 1;
       h.downloads += 1;
+      pushDeviceAccess(v, { ts: now, type: 'download', label: 'Download do APK', version: String(body.version || 'latest').slice(0, 24), ip: maskIp(ip), detail: uaInfo.browser }, 30);
       logEvent('download', 'Download do APK', `${uaInfo.device} • ${String(body.version || 'latest').slice(0, 24)}`, ip);
     } else if (event === 'share_click') {
       store.totals.shareClicks += 1;
       v.shares += 1;
       d.shares += 1;
+      pushDeviceAccess(v, { ts: now, type: 'share', label: 'Compartilhou o Site', version: String(body.version || '').slice(0, 24), ip: maskIp(ip), detail: uaInfo.browser }, 30);
       logEvent('share', 'Compartilhou o site', `${uaInfo.device}`, ip);
     } else if (event === 'game_open' || event === 'device_info' || event === 'app_minimized' || event === 'app_resumed' || event === 'app_closed') {
       const devId = String(body.deviceId || visitorId).slice(0, 64);
@@ -1060,7 +1081,24 @@ const server = http.createServer(async (req, res) => {
         network: body.network,
         ip
       };
-      upsertUserRecord(fakePlayer, false);
+      const uRec = upsertUserRecord(fakePlayer, false);
+      if (event !== 'device_info') {
+        const evLabels = {
+          game_open: 'Abriu o Jogo',
+          app_minimized: 'Minimizou o App',
+          app_resumed: 'Retomou o App',
+          app_closed: 'Fechou o App'
+        };
+        pushDeviceAccess(uRec, {
+          ts: now,
+          type: event,
+          label: evLabels[event] || event,
+          version: fakePlayer.appVersion,
+          ota: fakePlayer.otaVersion,
+          ip: maskIp(ip),
+          detail: fakePlayer.network ? `Rede: ${fakePlayer.network}` : fakePlayer.device
+        });
+      }
       for (const p of players.values()) {
         if (p.deviceId === devId || p.userKey === devId) {
           if (body.device) p.device = fakePlayer.device;
@@ -1641,6 +1679,23 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/admin/stats' && req.method === 'GET') {
       sendJson(res, 200, buildAdminDashboardData());
+      return;
+    }
+
+    if (pathname === '/api/admin/device-history' && req.method === 'GET') {
+      const kind = String(urlObj.searchParams.get('kind') || 'game');
+      const id = String(urlObj.searchParams.get('id') || '').trim();
+      if (!id) return sendJson(res, 400, { ok: false, error: 'ID não informado.' });
+      if (kind === 'web') {
+        const v = store.uniqueVisitors[id];
+        if (!v) return sendJson(res, 404, { ok: false, error: 'Visitante não encontrado.' });
+        sendJson(res, 200, { ok: true, kind: 'web', device: v, history: v.accessHistory || [] });
+        return;
+      }
+      const u = store.users[id];
+      if (!u) return sendJson(res, 404, { ok: false, error: 'Dispositivo não encontrado.' });
+      const devCrashes = (store.crashReports || []).filter((c) => c && c.deviceId === id).slice(0, 20);
+      sendJson(res, 200, { ok: true, kind: 'game', device: u, history: u.accessHistory || [], crashes: devCrashes });
       return;
     }
 
