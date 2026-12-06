@@ -706,6 +706,7 @@ function publicPlayer(p) {
     id: p.id,
     name: p.name,
     charId: p.charId || 'cool_man',
+    weapon: p.weapon || '',
     carType: p.carType || '',
     carColor: p.carColor || '',
     hasCar: !!p.hasCar,
@@ -2555,6 +2556,7 @@ wss.on('connection', (ws, req) => {
         if (Number.isFinite(msg.z)) player.z = msg.z;
         if (Number.isFinite(msg.rotY)) player.rotY = msg.rotY;
         if (typeof msg.charId === 'string' && msg.charId) player.charId = msg.charId.slice(0, 32);
+        if (typeof msg.weapon === 'string') player.weapon = msg.weapon.slice(0, 32);
         if (typeof msg.carType === 'string') player.carType = msg.carType.slice(0, 40);
         if (typeof msg.carColor === 'string') player.carColor = msg.carColor.slice(0, 20);
         if (typeof msg.hasCar === 'boolean') player.hasCar = msg.hasCar;
