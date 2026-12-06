@@ -761,6 +761,22 @@
         <div class="card">
           <div class="card-head">
             <div>
+              <div class="card-title">🛡️ Anti-Cheat Server-Side</div>
+              <div class="card-sub">Validação no servidor: Speed Hack, Money/XP Hack, Dano/Alcance PvP, Bônus Spoof e Flood</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span id="acCountPill" class="pill pill-green">0 alertas</span>
+              <button class="btn btn-danger btn-sm" id="btnClearAC">Limpar</button>
+            </div>
+          </div>
+          <div class="item-list" id="antiCheatList">
+            <div class="card-sub">Nenhuma tentativa de cheat detectada.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
               <div class="card-title">🛠️ Modo Manutenção</div>
               <div class="card-sub">Bloqueia novas entradas no multiplayer e avisa no site de download</div>
             </div>
@@ -1247,6 +1263,12 @@
       if (!confirm('Limpar relatórios de travamento?')) return;
       try { await api('/api/admin/crashes/clear', { method: 'POST' }); showToast('Logs limpos.'); fetchStats(); } catch (_) {}
     });
+    if ($('btnClearAC')) {
+      $('btnClearAC').addEventListener('click', async () => {
+        if (!confirm('Limpar alertas do Anti-Cheat?')) return;
+        try { await api('/api/admin/anticheat/clear', { method: 'POST' }); showToast('Alertas Anti-Cheat limpos.'); fetchStats(); } catch (_) {}
+      });
+    }
     $('btnResetStats').addEventListener('click', async () => {
       if (!confirm('Zerar todas as estatísticas?')) return;
       try { await api('/api/admin/reset-stats', { method: 'POST' }); showToast('Estatísticas zeradas.'); fetchStats(); } catch (_) {}
@@ -1828,6 +1850,29 @@
           </div>
         `;
         }).join('') : '<div class="card-sub">Nenhuma visita registrada ainda.</div>';
+
+        // Anti-Cheat Alerts
+        const acList = d.antiCheatAlerts || [];
+        if ($('acCountPill')) {
+          $('acCountPill').textContent = `${acList.length} alerta${acList.length === 1 ? '' : 's'}`;
+          $('acCountPill').className = 'pill ' + (acList.length ? 'pill-red' : 'pill-green');
+        }
+        if ($('antiCheatList')) {
+          $('antiCheatList').innerHTML = acList.length ? acList.slice(0, 35).map((a) => `
+            <div class="item-card">
+              <div class="item-top">
+                <div>
+                  <div class="item-name">${esc(a.playerName || 'Jogador')} <span style="font-size:11px;color:var(--muted)">(${esc(a.deviceId || '-')})</span></div>
+                  <div class="item-meta">${esc(a.detail || '')} • IP ${esc(a.ip || '-')} • ${fmtTime(a.ts)}</div>
+                </div>
+                <span class="pill ${a.severity === 'high' ? 'pill-red' : 'pill-amber'}">🛡️ ${esc(a.type)}</span>
+              </div>
+              <div class="item-actions">
+                <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('','${esc(a.deviceId)}','${esc(a.playerName)}')">🚫 Banir</button>
+              </div>
+            </div>
+          `).join('') : '<div class="card-sub">Nenhuma tentativa de cheat detectada.</div>';
+        }
 
         // Crashes
         const crashes = d.crashReports || [];

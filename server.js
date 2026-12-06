@@ -103,6 +103,7 @@ function createDefaultStore() {
     recentChats: [],    // [{ ts, from, name, text, scope }]
     recentEvents: [],   // [{ ts, type, label, detail, ip }]
     crashReports: [],   // [{ ts, deviceId, playerName, appVersion, device, os, gpu, ramGb, cpuCores, screen, network, cause, reason, stack, context }]
+    antiCheatAlerts: [], // [{ ts, deviceId, playerName, type, severity, detail, ip }]
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
     latestNativePush: null, // { id, title, body, ts } - notificacao nativa Android (barra de notificacoes)
@@ -418,6 +419,59 @@ function logEvent(type, label, detail = '', ip = '') {
     store.recentEvents.length = 150;
   }
   markDirty();
+}
+
+// =========================================================================
+// MOTOR ANTI-CHEAT SERVER-AUTHORITATIVE (VALIDAÇÃO NO SERVIDOR)
+// =========================================================================
+const VALID_WEAPONS = new Set([
+  '', 'pistol_9mm', 'revolver_38', 'pistol_deagle',
+  'smg_uzi', 'smg_mp5', 'shotgun_sawed', 'shotgun_12',
+  'rifle_ak', 'rifle_m4', 'rifle_bullpup', 'sniper_awp'
+]);
+const WEAPON_SERVER_STATS = {
+  pistol_9mm:    { maxDmg: 28, maxRange: 48, minCdMs: 220 },
+  revolver_38:   { maxDmg: 42, maxRange: 54, minCdMs: 420 },
+  pistol_deagle: { maxDmg: 45, maxRange: 58, minCdMs: 360 },
+  smg_uzi:       { maxDmg: 22, maxRange: 42, minCdMs: 90 },
+  smg_mp5:       { maxDmg: 26, maxRange: 52, minCdMs: 100 },
+  shotgun_sawed: { maxDmg: 45, maxRange: 26, minCdMs: 650 },
+  shotgun_12:    { maxDmg: 45, maxRange: 32, minCdMs: 600 },
+  rifle_ak:      { maxDmg: 38, maxRange: 80, minCdMs: 120 },
+  rifle_m4:      { maxDmg: 36, maxRange: 84, minCdMs: 105 },
+  rifle_bullpup: { maxDmg: 40, maxRange: 90, minCdMs: 115 },
+  sniper_awp:    { maxDmg: 45, maxRange: 145, minCdMs: 900 }
+};
+const VALID_P2P_ACTIONS = new Set(['punch', 'shoot', 'taser', 'donate', 'heal', 'greet', 'ride', 'ko_reward']);
+
+function recordAntiCheat(deviceId, playerName, type, severity, detail, ip = '') {
+  if (!Array.isArray(store.antiCheatAlerts)) store.antiCheatAlerts = [];
+  const now = Date.now();
+  // Deduplica alertas idênticos do mesmo dispositivo em < 4s para evitar spam de log
+  const prev = store.antiCheatAlerts[0];
+  if (prev && prev.deviceId === deviceId && prev.type === type && (now - prev.ts) < 4000) return;
+  store.antiCheatAlerts.unshift({
+    ts: now,
+    deviceId: String(deviceId || '').slice(0, 64),
+    playerName: String(playerName || 'Jogador').slice(0, 32),
+    type: String(type || 'violation').slice(0, 32),
+    severity: severity === 'high' ? 'high' : 'med',
+    detail: String(detail || '').slice(0, 180),
+    ip: maskIp(ip)
+  });
+  if (store.antiCheatAlerts.length > 100) store.antiCheatAlerts.length = 100;
+  logEvent('anticheat', `🛡️ Anti-Cheat: ${type}`, `${playerName || deviceId} • ${detail}`, ip);
+  markDirty();
+}
+
+function addCheatStrike(player, points, type, severity, detail, ip = '') {
+  if (!player) return;
+  player.acScore = (player.acScore || 0) + points;
+  recordAntiCheat(player.deviceId || player.userKey || player.id, player.name, type, severity, `${detail} (score ${player.acScore}/100)`, ip);
+  if (player.acScore >= 100 && player.ws && player.ws.readyState === 1) {
+    safeSend(player.ws, { type: 'p2p_err', message: '🛡️ Desconectado pelo Anti-Cheat do servidor.' });
+    try { player.ws.close(4009, 'anticheat'); } catch (_) {}
+  }
 }
 
 function getClientIp(req) {
@@ -909,6 +963,7 @@ function buildAdminDashboardData() {
     recentChats: store.recentChats.slice(0, 60),
     recentEvents: store.recentEvents.slice(0, 80),
     crashReports: (store.crashReports || []).slice(0, 100),
+    antiCheatAlerts: (store.antiCheatAlerts || []).slice(0, 80),
     latestPush: store.latestPush || null,
     latestNativePush: store.latestNativePush || null,
     bonuses: (store.bonuses || []).slice(0, 25),
@@ -998,19 +1053,29 @@ const server = http.createServer(async (req, res) => {
     const bonusId = String(body.bonusId || '').trim();
     const devId = String(body.deviceId || '').trim();
     const pName = String(body.playerName || '').trim().slice(0, 24);
-    if (!bonusId || !devId) return sendJson(res, 400, { ok: false });
+    if (!bonusId || !devId) return sendJson(res, 400, { ok: false, error: 'missing_params' });
     if (!Array.isArray(store.bonuses)) store.bonuses = [];
     const b = store.bonuses.find((x) => x && x.id === bonusId);
-    if (b) {
-      if (!Array.isArray(b.claimedBy)) b.claimedBy = [];
-      if (!b.claimedBy.includes(devId)) {
-        b.claimedBy.push(devId);
-        if (!Array.isArray(b.seenDetails)) b.seenDetails = [];
-        b.seenDetails.push({ deviceId: devId, playerName: pName || devId, ts: Date.now() });
-        saveStoreNow();
+    if (!b) return sendJson(res, 404, { ok: false, error: 'bonus_not_found' });
+    if (b.targetDeviceId !== 'ALL' && b.targetDeviceId !== devId) {
+      recordAntiCheat(devId, pName || devId, 'bonus_spoof', 'high', `Tentou resgatar bônus exclusivo de ${b.targetDeviceId}`, getClientIp(req));
+      return sendJson(res, 403, { ok: false, error: 'forbidden_bonus' });
+    }
+    if (!Array.isArray(b.claimedBy)) b.claimedBy = [];
+    if (b.claimedBy.includes(devId)) {
+      return sendJson(res, 409, { ok: false, alreadyClaimed: true });
+    }
+    b.claimedBy.push(devId);
+    if (!Array.isArray(b.seenDetails)) b.seenDetails = [];
+    b.seenDetails.push({ deviceId: devId, playerName: pName || devId, ts: Date.now() });
+    for (const p of players.values()) {
+      if (p.userKey === devId || p.deviceId === devId) {
+        p.allowedBonusCash = (p.allowedBonusCash || 0) + (Number(b.amount) || 0);
+        p.allowedBonusXp = (p.allowedBonusXp || 0) + (Number(b.xp) || 0);
       }
     }
-    sendJson(res, 200, { ok: true });
+    saveStoreNow();
+    sendJson(res, 200, { ok: true, amount: b.amount || 0, xp: b.xp || 0 });
     return;
   }
 
@@ -2322,6 +2387,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/admin/anticheat/clear' && req.method === 'POST') {
+      store.antiCheatAlerts = [];
+      saveStoreNow();
+      logEvent('admin', 'Alertas Anti-Cheat limpos', 'Logs do Anti-Cheat limpos pelo painel', getClientIp(req));
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (pathname === '/api/admin/ban' && req.method === 'POST') {
       const body = await readJsonBody(req);
       if (!Array.isArray(store.bans)) store.bans = [];
@@ -2502,7 +2575,25 @@ wss.on('connection', (ws, req) => {
   }, id);
 
   ws.on('message', (raw) => {
-    player.lastSeen = Date.now();
+    const nowPacket = Date.now();
+    player.lastSeen = nowPacket;
+    // Rate limit anti-flood: máximo 45 pacotes/seg por conexão
+    if (!player._rlSec || nowPacket - player._rlSec >= 1000) {
+      player._rlSec = nowPacket;
+      player._rlCount = 1;
+    } else {
+      player._rlCount = (player._rlCount || 0) + 1;
+      if (player._rlCount > 45) {
+        if (player._rlCount === 46) {
+          addCheatStrike(player, 35, 'packet_flood', 'high', `Flood WebSocket (${player._rlCount} msgs/s)`, ip);
+        }
+        return;
+      }
+    }
+    if (raw && raw.length > 16384) {
+      addCheatStrike(player, 25, 'oversize_packet', 'med', `Pacote gigante (${raw.length} bytes)`, ip);
+      return;
+    }
     let msg;
     try {
       msg = JSON.parse(raw.toString('utf8'));
@@ -2554,30 +2645,59 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'telemetry': {
+        const prevTel = player.telemetry || (player.userKey && store.users[player.userKey] ? store.users[player.userKey].telemetry : null);
+        const rawCash = Math.max(0, Math.min(50000000, Math.round(Number(msg.cash) || 0)));
+        const rawBank = Math.max(0, Math.min(50000000, Math.round(Number(msg.bank) || 0)));
+        const rawXp = Math.max(0, Math.min(10000000, Math.round(Number(msg.xp) || 0)));
+        const rawLevel = Math.max(1, Math.min(200, Math.round(Number(msg.level) || 1)));
+        const rawPkgs = Math.max(0, Math.min(12, Math.round(Number(msg.packagesCount) || 0)));
+
+        // Validação Anti-Cheat de Economia & XP (descontando bônus oficiais do admin)
+        if (prevTel && prevTel.updatedAt && (nowPacket - prevTel.updatedAt) < 45000) {
+          const prevMoney = (prevTel.cash || 0) + (prevTel.bank || 0);
+          const newMoney = rawCash + rawBank;
+          const bonusCash = player.allowedBonusCash || 0;
+          const moneyDelta = newMoney - prevMoney - bonusCash;
+          if (moneyDelta > 250000) {
+            addCheatStrike(player, 40, 'money_hack', 'high', `Salto suspeito de +R$ ${moneyDelta.toLocaleString('pt-BR')} em ${Math.round((nowPacket - prevTel.updatedAt) / 1000)}s`, ip);
+          }
+          if (bonusCash > 0 && newMoney > prevMoney) {
+            player.allowedBonusCash = Math.max(0, bonusCash - (newMoney - prevMoney));
+          }
+          const bonusXp = player.allowedBonusXp || 0;
+          const xpDelta = rawXp - (prevTel.xp || 0) - bonusXp;
+          if (xpDelta > 15000) {
+            addCheatStrike(player, 35, 'xp_hack', 'high', `Salto suspeito de +${xpDelta} XP em ${Math.round((nowPacket - prevTel.updatedAt) / 1000)}s`, ip);
+          }
+          if (bonusXp > 0 && rawXp > (prevTel.xp || 0)) {
+            player.allowedBonusXp = Math.max(0, bonusXp - (rawXp - (prevTel.xp || 0)));
+          }
+        }
+
         const t = {
           hp: Math.max(0, Math.min(100, Math.round(Number(msg.hp) || 0))),
           armor: Math.max(0, Math.min(100, Math.round(Number(msg.armor) || 0))),
           wanted: Math.max(0, Math.min(5, Math.round(Number(msg.wanted) || 0))),
-          cash: Math.max(0, Math.round(Number(msg.cash) || 0)),
-          bank: Math.max(0, Math.round(Number(msg.bank) || 0)),
-          xp: Math.max(0, Math.round(Number(msg.xp) || 0)),
-          level: Math.max(1, Math.round(Number(msg.level) || 1)),
+          cash: rawCash,
+          bank: rawBank,
+          xp: rawXp,
+          level: rawLevel,
           ownedVehicles: Array.isArray(msg.ownedVehicles) ? msg.ownedVehicles.slice(0, 30).map((x) => String(x).slice(0, 36)) : [],
           currentCar: String(msg.currentCar || '').slice(0, 40),
-          storyStep: Math.max(0, Math.round(Number(msg.storyStep) || 0)),
-          missionsDone: Math.max(0, Math.round(Number(msg.missionsDone) || 0)),
+          storyStep: Math.max(0, Math.min(50, Math.round(Number(msg.storyStep) || 0))),
+          missionsDone: Math.max(0, Math.min(5000, Math.round(Number(msg.missionsDone) || 0))),
           activeMission: String(msg.activeMission || '').slice(0, 64),
-          packagesCount: Math.max(0, Math.round(Number(msg.packagesCount) || 0)),
+          packagesCount: rawPkgs,
           city: String(msg.city || 'Liberty City').slice(0, 24),
           fps: Math.max(0, Math.min(240, Math.round(Number(msg.fps) || 0))),
           gfxQuality: String(msg.gfxQuality || '').slice(0, 16),
           items: (msg.items && typeof msg.items === 'object') ? {
-            medkit: Number(msg.items.medkit) || 0,
-            energy: Number(msg.items.energy) || 0,
-            armor: Number(msg.items.armor) || 0,
-            taser: Number(msg.items.taser) || 0
+            medkit: Math.max(0, Math.min(99, Number(msg.items.medkit) || 0)),
+            energy: Math.max(0, Math.min(99, Number(msg.items.energy) || 0)),
+            armor: Math.max(0, Math.min(100, Number(msg.items.armor) || 0)),
+            taser: Math.max(0, Math.min(1, Number(msg.items.taser) || 0))
           } : null,
-          updatedAt: Date.now()
+          updatedAt: nowPacket
         };
         player.telemetry = t;
         if (player.userKey && store.users[player.userKey]) {
@@ -2599,30 +2719,63 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'state': {
-        if (Number.isFinite(msg.x)) player.x = msg.x;
-        if (Number.isFinite(msg.y)) player.y = msg.y;
-        if (Number.isFinite(msg.z)) player.z = msg.z;
+        const nextX = Number.isFinite(msg.x) ? Math.max(-6500, Math.min(6500, msg.x)) : player.x;
+        const nextY = Number.isFinite(msg.y) ? Math.max(-60, Math.min(1150, msg.y)) : player.y;
+        const nextZ = Number.isFinite(msg.z) ? Math.max(-6500, Math.min(6500, msg.z)) : player.z;
+        const inCarNow = !!msg.inCar;
+        const carT = typeof msg.carType === 'string' ? msg.carType.slice(0, 40) : (player.carType || '');
+        const maxPhysicalSpeedMps = inCarNow ? (carT === 'helicopter' ? 140 : 120) : 24;
+
+        // Validação de Speed Hack (sustentado por 5+ pacotes seguidos para ignorar teleporte legítimo de aeroporto/cidade)
+        if (player._lastStateMs && (nowPacket - player._lastStateMs) >= 40 && (nowPacket - player._lastStateMs) <= 2000) {
+          const dtSec = (nowPacket - player._lastStateMs) / 1000;
+          const horizDist = Math.hypot(nextX - (player.x || 0), nextZ - (player.z || 0));
+          const realSpeed = horizDist / dtSec;
+          if (horizDist < 450 && realSpeed > maxPhysicalSpeedMps * 1.45) {
+            player._speedWarnCount = (player._speedWarnCount || 0) + 1;
+            if (player._speedWarnCount >= 6) {
+              player._speedWarnCount = 0;
+              addCheatStrike(player, 25, 'speed_hack', 'high', `Velocidade impossível: ${Math.round(realSpeed * 3.6)} km/h (${inCarNow ? carT || 'carro' : 'a pé'})`, ip);
+              break; // rejeita o estado abusivo
+            }
+          } else {
+            player._speedWarnCount = Math.max(0, (player._speedWarnCount || 0) - 1);
+          }
+        }
+        player._lastStateMs = nowPacket;
+
+        player.x = nextX;
+        player.y = nextY;
+        player.z = nextZ;
         if (Number.isFinite(msg.rotY)) player.rotY = msg.rotY;
         if (typeof msg.charId === 'string' && msg.charId) player.charId = msg.charId.slice(0, 32);
-        if (typeof msg.weapon === 'string') player.weapon = msg.weapon.slice(0, 32);
+        if (typeof msg.weapon === 'string') {
+          const wClean = msg.weapon.slice(0, 32);
+          if (VALID_WEAPONS.has(wClean)) {
+            player.weapon = wClean;
+          } else if (wClean) {
+            addCheatStrike(player, 20, 'invalid_weapon', 'med', `Arma inválida enviada: ${wClean}`, ip);
+          }
+        }
         if (typeof msg.emote === 'string') player.emote = msg.emote.slice(0, 40);
-        if (typeof msg.carType === 'string') player.carType = msg.carType.slice(0, 40);
+        if (typeof msg.carType === 'string') player.carType = carT;
         if (typeof msg.carColor === 'string') player.carColor = msg.carColor.slice(0, 20);
         if (typeof msg.hasCar === 'boolean') player.hasCar = msg.hasCar;
-        if (Number.isFinite(msg.carX)) player.carX = msg.carX;
-        if (Number.isFinite(msg.carY)) player.carY = msg.carY;
-        if (Number.isFinite(msg.carZ)) player.carZ = msg.carZ;
+        if (Number.isFinite(msg.carX)) player.carX = Math.max(-6500, Math.min(6500, msg.carX));
+        if (Number.isFinite(msg.carY)) player.carY = Math.max(-60, Math.min(1150, msg.carY));
+        if (Number.isFinite(msg.carZ)) player.carZ = Math.max(-6500, Math.min(6500, msg.carZ));
         if (Number.isFinite(msg.carRotY)) player.carRotY = msg.carRotY;
         if (Number.isFinite(msg.speed)) {
-          player.speed = msg.speed;
-          const kmh = Math.round(Math.abs(msg.speed) * 3.6);
+          const clampedSpd = Math.max(-maxPhysicalSpeedMps, Math.min(maxPhysicalSpeedMps, msg.speed));
+          player.speed = clampedSpd;
+          const kmh = Math.round(Math.abs(clampedSpd) * 3.6);
           if (kmh > (player.sessionMaxSpeed || 0)) player.sessionMaxSpeed = kmh;
           if (player.userKey && store.users[player.userKey] && kmh > (store.users[player.userKey].maxSpeed || 0)) {
             store.users[player.userKey].maxSpeed = kmh;
             markDirty();
           }
         }
-        player.inCar = !!msg.inCar;
+        player.inCar = inCarNow;
         if (typeof msg.seatId === 'string') player.seatId = msg.seatId.slice(0, 16);
         player.speaking = !!msg.speaking;
         break;
@@ -2631,21 +2784,78 @@ wss.on('connection', (ws, req) => {
       case 'p2p_action': {
         const targetId = String(msg.to || '').trim();
         const action = String(msg.action || '').trim().slice(0, 24);
+        if (!VALID_P2P_ACTIONS.has(action)) {
+          addCheatStrike(player, 25, 'invalid_p2p', 'med', `Ação P2P desconhecida: ${action}`, ip);
+          break;
+        }
         const target = players.get(targetId);
         if (!target || target.id === id) break;
         const dist = Math.hypot((target.x || 0) - (player.x || 0), (target.z || 0) - (player.z || 0));
-        // Interacoes fisicas exigem proximidade real (<= 14m, tolerando leve lag de rede)
-        if (action !== 'ko_reward' && dist > 14.0) {
-          safeSend(ws, { type: 'p2p_err', message: 'Jogador muito longe para interagir.' });
-          break;
-        }
         const nowMs = Date.now();
-        if (action === 'punch' || action === 'taser') {
-          if (player.lastPvpAt && nowMs - player.lastPvpAt < 450) break;
+        let amount = 0;
+        let damage = 0;
+
+        if (action === 'punch') {
+          const hasWeapon = player.weapon && WEAPON_SERVER_STATS[player.weapon];
+          const wStat = hasWeapon ? WEAPON_SERVER_STATS[player.weapon] : null;
+          const maxDist = wStat ? wStat.maxRange : 6.0;
+          const minCd = wStat ? wStat.minCdMs : 420;
+          if (dist > maxDist) {
+            if (dist > maxDist + 20) addCheatStrike(player, 20, 'reach_hack', 'high', `Ataque fora de alcance (${Math.round(dist)}m > ${maxDist}m)`, ip);
+            safeSend(ws, { type: 'p2p_err', message: 'Jogador muito longe para atingir.' });
+            break;
+          }
+          if (player.lastPvpAt && nowMs - player.lastPvpAt < minCd) break;
           player.lastPvpAt = nowMs;
+          const rawDmg = Math.round(Number(msg.damage) || 18);
+          const capDmg = wStat ? wStat.maxDmg : 20;
+          if (rawDmg > 60) {
+            addCheatStrike(player, 30, 'damage_hack', 'high', `Tentou enviar dano forjado (${rawDmg} HP)`, ip);
+          }
+          damage = Math.max(5, Math.min(capDmg, rawDmg));
+          player.lastHitTarget = targetId;
+          player.lastHitAt = nowMs;
+        } else if (action === 'taser') {
+          if (dist > 14.0) {
+            safeSend(ws, { type: 'p2p_err', message: 'Alvo muito longe para Taser.' });
+            break;
+          }
+          if (player.lastTaserAt && nowMs - player.lastTaserAt < 2800) break;
+          player.lastTaserAt = nowMs;
+          player.lastHitTarget = targetId;
+          player.lastHitAt = nowMs;
+        } else if (action === 'ko_reward') {
+          // Só permite recompensa de nocaute se o jogador realmente atingiu esse alvo nos últimos 8s
+          if (player.lastHitTarget !== targetId || !player.lastHitAt || (nowMs - player.lastHitAt) > 8000) {
+            addCheatStrike(player, 35, 'ko_spoof', 'high', `Tentou forjar recompensa de KO sem combate prévio`, ip);
+            break;
+          }
+          player.lastHitTarget = '';
+        } else if (action === 'donate') {
+          if (dist > 16.0) {
+            safeSend(ws, { type: 'p2p_err', message: 'Aproxime-se para doar dinheiro.' });
+            break;
+          }
+          if (player.lastDonateAt && nowMs - player.lastDonateAt < 4500) {
+            safeSend(ws, { type: 'p2p_err', message: 'Aguarde alguns segundos para doar novamente.' });
+            break;
+          }
+          amount = Math.max(0, Math.min(50000, Math.round(Number(msg.amount) || 0)));
+          const knownBal = player.telemetry ? ((player.telemetry.cash || 0) + (player.telemetry.bank || 0)) : null;
+          if (knownBal !== null && amount > knownBal + 5000) {
+            addCheatStrike(player, 40, 'donate_dup', 'high', `Tentou doar R$ ${amount} com saldo R$ ${knownBal}`, ip);
+            safeSend(ws, { type: 'p2p_err', message: 'Saldo insuficiente validado pelo servidor.' });
+            break;
+          }
+          if (amount <= 0) break;
+          player.lastDonateAt = nowMs;
+        } else {
+          if (dist > 16.0) {
+            safeSend(ws, { type: 'p2p_err', message: 'Jogador muito longe para interagir.' });
+            break;
+          }
         }
-        const amount = Math.max(0, Math.min(500000, Math.round(Number(msg.amount) || 0)));
-        const damage = Math.max(0, Math.min(40, Math.round(Number(msg.damage) || 18)));
+
         const ev = {
           type: 'p2p_event',
           from: id,
@@ -2660,12 +2870,17 @@ wss.on('connection', (ws, req) => {
         if (action === 'donate' && amount > 0) {
           logEvent('rp', 'Doação entre jogadores', `${player.name} doou R$ ${amount} para ${target.name}`, ip);
         } else if (action === 'punch' || action === 'taser') {
-          logEvent('pvp', action === 'taser' ? 'Taser PvP' : 'Briga PvP', `${player.name} atingiu ${target.name}`, ip);
+          logEvent('pvp', action === 'taser' ? 'Taser PvP' : 'Briga PvP', `${player.name} atingiu ${target.name} (-${damage} HP)`, ip);
         }
         break;
       }
 
       case 'chat': {
+        if (player.lastChatAt && (nowPacket - player.lastChatAt) < 1200) {
+          safeSend(ws, { type: 'p2p_err', message: 'Aguarde 1s entre mensagens no chat.' });
+          break;
+        }
+        player.lastChatAt = nowPacket;
         const text = String(msg.text || '').trim().slice(0, 160);
         if (!text) return;
         const scope = msg.scope === 'local' ? 'local' : 'global';
