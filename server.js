@@ -1048,6 +1048,43 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 1D. Confirmacao de recebimento e leitura de notificacoes (Push no Jogo e Push Nativo Android)
+  if (pathname === '/api/push/ack' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const pushId = String(body.pushId || '').trim().slice(0, 64);
+    const kind = body.kind === 'native' ? 'native' : 'game';
+    const status = body.status === 'read' ? 'read' : 'seen';
+    const devId = String(body.deviceId || '').trim().slice(0, 64);
+    const pName = String(body.playerName || '').trim().slice(0, 32);
+    const devModel = resolveDeviceModelName(String(body.device || '').trim().slice(0, 64));
+    if (!pushId || !devId) return sendJson(res, 400, { ok: false });
+
+    const targetPush = (kind === 'native')
+      ? (store.latestNativePush && store.latestNativePush.id === pushId ? store.latestNativePush : null)
+      : (store.latestPush && store.latestPush.id === pushId ? store.latestPush : null);
+
+    if (targetPush) {
+      if (!Array.isArray(targetPush.seenBy)) targetPush.seenBy = [];
+      if (!Array.isArray(targetPush.readBy)) targetPush.readBy = [];
+      const now = Date.now();
+      const u = store.users && store.users[devId];
+      const finalName = pName || (u && u.name) || devId;
+      const finalDev = devModel || (u && resolveDeviceModelName(u.lastDevice)) || 'Android';
+
+      if (!targetPush.seenBy.some((x) => x && x.deviceId === devId)) {
+        targetPush.seenBy.unshift({ deviceId: devId, playerName: finalName, device: finalDev, ts: now });
+        if (targetPush.seenBy.length > 200) targetPush.seenBy.length = 200;
+      }
+      if (status === 'read' && !targetPush.readBy.some((x) => x && x.deviceId === devId)) {
+        targetPush.readBy.unshift({ deviceId: devId, playerName: finalName, device: finalDev, ts: now });
+        if (targetPush.readBy.length > 200) targetPush.readBy.length = 200;
+      }
+      markDirty();
+    }
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
   if (pathname === '/api/bonus/claim' && req.method === 'POST') {
     const body = await readJsonBody(req);
     const bonusId = String(body.bonusId || '').trim();
@@ -2254,7 +2291,9 @@ const server = http.createServer(async (req, res) => {
         id: 'push_' + Date.now(),
         title,
         body: msgBody,
-        ts: Date.now()
+        ts: Date.now(),
+        seenBy: [],
+        readBy: []
       };
       store.latestPush = pushObj;
       saveStoreNow();
@@ -2280,7 +2319,9 @@ const server = http.createServer(async (req, res) => {
         id: 'npush_' + Date.now(),
         title,
         body: msgBody,
-        ts: Date.now()
+        ts: Date.now(),
+        seenBy: [],
+        readBy: []
       };
       store.latestNativePush = pushObj;
       saveStoreNow();

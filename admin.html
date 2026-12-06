@@ -719,6 +719,7 @@
               <button id="btnClearPush" class="btn btn-secondary">Remover Push</button>
             </div>
             <div id="pushFeedback" style="font-size:12px;color:var(--muted)"></div>
+            <div id="pushReceiptsList" class="item-list"></div>
           </div>
         </div>
 
@@ -738,6 +739,7 @@
               <button id="btnClearNativePush" class="btn btn-secondary">Remover Push</button>
             </div>
             <div id="nativePushFeedback" style="font-size:12px;color:var(--muted)"></div>
+            <div id="nativePushReceiptsList" class="item-list"></div>
           </div>
         </div>
 
@@ -1738,24 +1740,60 @@
         $('maintPill').className = 'pill ' + (maint.enabled ? 'pill-red' : 'pill-green');
         if (!$('maintMsgInput').value && maint.message) $('maintMsgInput').value = maint.message;
 
+        function renderPushReceipts(pushObj, targetId) {
+          const box = $(targetId);
+          if (!box) return;
+          if (!pushObj || !pushObj.body) { box.innerHTML = ''; return; }
+          const seen = Array.isArray(pushObj.seenBy) ? pushObj.seenBy : [];
+          const read = Array.isArray(pushObj.readBy) ? pushObj.readBy : [];
+          const readMap = {};
+          read.forEach((r) => { if (r && r.deviceId) readMap[r.deviceId] = r; });
+          const header = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+            <span class="pill pill-cyan">👁️ Recebido por ${seen.length}</span>
+            <span class="pill pill-green">✅ Lido por ${read.length}</span>
+          </div>`;
+          if (!seen.length) {
+            box.innerHTML = header + '<div class="card-sub" style="margin-top:4px">Aguardando confirmações dos dispositivos...</div>';
+            return;
+          }
+          box.innerHTML = header + seen.slice(0, 15).map((s) => {
+            const rd = readMap[s.deviceId];
+            return `<div class="item-card" style="padding:8px 10px">
+              <div class="item-top">
+                <div class="item-name" style="font-size:12.5px">${esc(s.playerName || s.deviceId)} <span style="font-size:10.5px;color:var(--muted)">(${esc(s.deviceId)})</span></div>
+                <span class="pill ${rd ? 'pill-green' : 'pill-cyan'}">${rd ? '✅ Lido ' + fmtTime(rd.ts) : '👁️ Recebido ' + fmtTime(s.ts)}</span>
+              </div>
+              <div class="item-meta">📱 ${esc(s.device || 'Android')}</div>
+            </div>`;
+          }).join('');
+        }
+
         // Push status
         if (d.latestPush && d.latestPush.body) {
-          $('pushStatusPill').textContent = 'Ativo';
+          const pSeen = (d.latestPush.seenBy || []).length;
+          const pRead = (d.latestPush.readBy || []).length;
+          $('pushStatusPill').textContent = `Ativo • ✅ ${pRead}/${pSeen}`;
           $('pushStatusPill').className = 'pill pill-green';
           $('pushFeedback').textContent = `Ativo: "${d.latestPush.title}" — ${d.latestPush.body}`;
+          renderPushReceipts(d.latestPush, 'pushReceiptsList');
         } else {
           $('pushStatusPill').textContent = 'Sem push';
           $('pushStatusPill').className = 'pill pill-cyan';
+          renderPushReceipts(null, 'pushReceiptsList');
         }
 
         // Push Nativo Android status
         if (d.latestNativePush && d.latestNativePush.body) {
-          $('nativePushStatusPill').textContent = 'Ativo';
+          const nSeen = (d.latestNativePush.seenBy || []).length;
+          const nRead = (d.latestNativePush.readBy || []).length;
+          $('nativePushStatusPill').textContent = `Ativo • ✅ ${nRead}/${nSeen}`;
           $('nativePushStatusPill').className = 'pill pill-green';
           $('nativePushFeedback').textContent = `Ativo na barra Android: "${d.latestNativePush.title}" — ${d.latestNativePush.body}`;
+          renderPushReceipts(d.latestNativePush, 'nativePushReceiptsList');
         } else {
           $('nativePushStatusPill').textContent = 'Sem push';
           $('nativePushStatusPill').className = 'pill pill-cyan';
+          renderPushReceipts(null, 'nativePushReceiptsList');
         }
 
         // Bônus list
