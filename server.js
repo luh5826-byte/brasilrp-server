@@ -645,6 +645,27 @@ function publicPlayer(p) {
 
 const backgroundPlayers = new Map(); // userKey -> snapshot de jogador minimizado (TTL 10 min)
 
+function getOnlineCounts() {
+  const now = Date.now();
+  const activeKeys = new Set();
+  for (const p of players.values()) {
+    if (p.userKey) activeKeys.add(p.userKey);
+  }
+  let bgOnly = 0;
+  for (const [k, bp] of backgroundPlayers.entries()) {
+    if (now - (bp.minimizedAt || bp.connectedAt || 0) > 10 * 60 * 1000) {
+      backgroundPlayers.delete(k);
+      continue;
+    }
+    if (!activeKeys.has(k)) bgOnly += 1;
+  }
+  return {
+    activeWs: players.size,
+    background: bgOnly,
+    total: players.size + bgOnly
+  };
+}
+
 function adminPlayer(p) {
   return {
     id: p.id,
@@ -757,7 +778,8 @@ function buildAdminDashboardData() {
       startedAt: now - Math.floor(process.uptime() * 1000)
     },
     summary: {
-      playersOnline: players.size,
+      playersOnline: onlineList.length,
+      activeWsOnline: players.size,
       peakOnline: store.totals.peakOnline,
       peakOnlineAt: store.totals.peakOnlineAt,
       totalUsers: Object.keys(store.users).length,
@@ -817,10 +839,13 @@ const server = http.createServer(async (req, res) => {
 
   // 1. Health check e status publico (usado pelo Render e pelo site)
   if (pathname === '/' || pathname === '/api/status') {
+    const counts = getOnlineCounts();
     sendJson(res, 200, {
       name: 'Brasil RP Server',
       status: 'online',
-      playersOnline: players.size,
+      playersOnline: counts.total,
+      activeWsOnline: counts.activeWs,
+      backgroundOnline: counts.background,
       maxPlayers: MAX_PLAYERS,
       peakOnline: store.totals.peakOnline,
       totalUsers: Object.keys(store.users).length,
