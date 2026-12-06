@@ -489,6 +489,80 @@ function updatePeakOnline() {
   if (count > h.peakOnline) { h.peakOnline = count; markDirty(); }
 }
 
+// Mapa de codigos tecnicos de modelos Android -> nome comercial amigavel
+const DEVICE_MARKETING_MAP = {
+  // Xiaomi / POCO / Redmi (principais modelos BR)
+  '2412DPC0AG': 'Xiaomi POCO X7 Pro',
+  '2412DPC0AI': 'Xiaomi POCO X7 Pro',
+  '24095PCADG': 'Xiaomi POCO X7',
+  '2311DRK48G': 'Xiaomi POCO X6 Pro',
+  '23122PCD1G': 'Xiaomi POCO X6',
+  '22111317PG': 'Xiaomi POCO X5 5G',
+  '22101320G': 'Xiaomi POCO X5 Pro 5G',
+  '24069PC21G': 'Xiaomi POCO F6',
+  '23113RKC6G': 'Xiaomi POCO F6 Pro',
+  '23049PCD8G': 'Xiaomi POCO F5',
+  '23013PC75G': 'Xiaomi POCO F5 Pro',
+  '24117RN76G': 'Xiaomi Redmi Note 14',
+  '24090RA29G': 'Xiaomi Redmi Note 14 Pro',
+  '24115RA8EG': 'Xiaomi Redmi Note 14 Pro+',
+  '23129RAA4G': 'Xiaomi Redmi Note 13',
+  '2312DRA50G': 'Xiaomi Redmi Note 13 Pro 5G',
+  '23090RA98G': 'Xiaomi Redmi Note 13 Pro+',
+  '23021RAA2Y': 'Xiaomi Redmi Note 12',
+  '22101316G': 'Xiaomi Redmi Note 12 Pro',
+  '2201117TG': 'Xiaomi Redmi Note 11',
+  '23124RA7EO': 'Xiaomi Redmi 13C',
+  '23106RN0DA': 'Xiaomi Redmi 13C',
+  '24049RN28L': 'Xiaomi Redmi 13',
+  '23053RN02L': 'Xiaomi Redmi 12',
+  '2407FPN8EG': 'Xiaomi 14T',
+  '2407FRK8EC': 'Xiaomi 14T Pro',
+  '23127PN0CG': 'Xiaomi 14',
+  // Samsung Galaxy
+  'SM-S928B': 'Samsung Galaxy S24 Ultra',
+  'SM-S926B': 'Samsung Galaxy S24+',
+  'SM-S921B': 'Samsung Galaxy S24',
+  'SM-S918B': 'Samsung Galaxy S23 Ultra',
+  'SM-S916B': 'Samsung Galaxy S23+',
+  'SM-S911B': 'Samsung Galaxy S23',
+  'SM-S711B': 'Samsung Galaxy S23 FE',
+  'SM-S721B': 'Samsung Galaxy S24 FE',
+  'SM-S908E': 'Samsung Galaxy S22 Ultra',
+  'SM-A556E': 'Samsung Galaxy A55 5G',
+  'SM-A546E': 'Samsung Galaxy A54 5G',
+  'SM-A536E': 'Samsung Galaxy A53 5G',
+  'SM-A356E': 'Samsung Galaxy A35 5G',
+  'SM-A346M': 'Samsung Galaxy A34 5G',
+  'SM-A256E': 'Samsung Galaxy A25 5G',
+  'SM-A155M': 'Samsung Galaxy A15',
+  'SM-A156M': 'Samsung Galaxy A15 5G',
+  'SM-A145M': 'Samsung Galaxy A14',
+  'SM-A055M': 'Samsung Galaxy A05',
+  'SM-A057M': 'Samsung Galaxy A05s',
+  'SM-M546B': 'Samsung Galaxy M54 5G',
+  'SM-M556B': 'Samsung Galaxy M55 5G',
+  // Motorola
+  'XT2427': 'Motorola Edge 50 Pro',
+  'XT2403': 'Motorola Edge 50 Fusion',
+  'XT2343': 'Motorola Moto G84 5G',
+  'XT2335': 'Motorola Moto G54 5G',
+  'XT2431': 'Motorola Moto G85 5G'
+};
+
+function resolveDeviceModelName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'Android';
+  const upper = s.toUpperCase();
+  for (const [code, friendly] of Object.entries(DEVICE_MARKETING_MAP)) {
+    if (upper.includes(code)) {
+      if (s.toLowerCase().includes(friendly.toLowerCase())) return s;
+      return `${friendly} (${code})`;
+    }
+  }
+  return s;
+}
+
 function pushDeviceAccess(targetObj, entry, maxLen = 40) {
   if (!targetObj) return;
   if (!Array.isArray(targetObj.accessHistory)) targetObj.accessHistory = [];
@@ -529,7 +603,7 @@ function upsertUserRecord(player, isNewSession = false) {
       if (u.namesHistory.length > 6) u.namesHistory.length = 6;
     }
   }
-  if (player.device) u.lastDevice = player.device;
+  if (player.device) u.lastDevice = resolveDeviceModelName(player.device);
   if (player.os) u.lastOs = player.os;
   if (player.appVersion) u.lastVersion = player.appVersion;
   if (player.otaVersion) u.lastOta = player.otaVersion;
@@ -686,7 +760,7 @@ function adminPlayer(p) {
     minimized: !!p.minimized,
     connectedAt: p.connectedAt,
     sessionSec: Math.floor((Date.now() - p.connectedAt) / 1000),
-    device: p.device || 'Android',
+    device: resolveDeviceModelName(p.device || 'Android'),
     brand: p.brand || '',
     model: p.model || '',
     os: p.os || 'Android',
@@ -696,7 +770,8 @@ function adminPlayer(p) {
     network: p.network || '-',
     appVersion: p.appVersion || '-',
     otaVersion: p.otaVersion || '-',
-    ip: maskIp(p.ip)
+    ip: maskIp(p.ip),
+    telemetry: p.telemetry || (p.userKey && store.users[p.userKey] ? store.users[p.userKey].telemetry : null) || null
   };
 }
 
@@ -765,11 +840,13 @@ function buildAdminDashboardData() {
 
   const usersList = Object.values(store.users)
     .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
-    .slice(0, 300);
+    .slice(0, 300)
+    .map((u) => Object.assign({}, u, { lastDevice: resolveDeviceModelName(u.lastDevice) }));
 
   const visitorsList = Object.values(store.uniqueVisitors)
     .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
-    .slice(0, 200);
+    .slice(0, 200)
+    .map((v) => Object.assign({}, v, { device: resolveDeviceModelName(v.device) }));
 
   const mem = process.memoryUsage();
 
@@ -1720,13 +1797,13 @@ const server = http.createServer(async (req, res) => {
       if (kind === 'web') {
         const v = store.uniqueVisitors[id];
         if (!v) return sendJson(res, 404, { ok: false, error: 'Visitante não encontrado.' });
-        sendJson(res, 200, { ok: true, kind: 'web', device: v, history: v.accessHistory || [] });
+        sendJson(res, 200, { ok: true, kind: 'web', device: Object.assign({}, v, { device: resolveDeviceModelName(v.device) }), history: v.accessHistory || [] });
         return;
       }
       const u = store.users[id];
       if (!u) return sendJson(res, 404, { ok: false, error: 'Dispositivo não encontrado.' });
       const devCrashes = (store.crashReports || []).filter((c) => c && c.deviceId === id).slice(0, 20);
-      sendJson(res, 200, { ok: true, kind: 'game', device: u, history: u.accessHistory || [], crashes: devCrashes });
+      sendJson(res, 200, { ok: true, kind: 'game', device: Object.assign({}, u, { lastDevice: resolveDeviceModelName(u.lastDevice) }), history: u.accessHistory || [], crashes: devCrashes });
       return;
     }
 
@@ -2392,8 +2469,42 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'telemetry': {
+        const t = {
+          hp: Math.max(0, Math.min(100, Math.round(Number(msg.hp) || 0))),
+          armor: Math.max(0, Math.min(100, Math.round(Number(msg.armor) || 0))),
+          wanted: Math.max(0, Math.min(5, Math.round(Number(msg.wanted) || 0))),
+          cash: Math.max(0, Math.round(Number(msg.cash) || 0)),
+          bank: Math.max(0, Math.round(Number(msg.bank) || 0)),
+          xp: Math.max(0, Math.round(Number(msg.xp) || 0)),
+          level: Math.max(1, Math.round(Number(msg.level) || 1)),
+          ownedVehicles: Array.isArray(msg.ownedVehicles) ? msg.ownedVehicles.slice(0, 30).map((x) => String(x).slice(0, 36)) : [],
+          currentCar: String(msg.currentCar || '').slice(0, 40),
+          storyStep: Math.max(0, Math.round(Number(msg.storyStep) || 0)),
+          missionsDone: Math.max(0, Math.round(Number(msg.missionsDone) || 0)),
+          activeMission: String(msg.activeMission || '').slice(0, 64),
+          packagesCount: Math.max(0, Math.round(Number(msg.packagesCount) || 0)),
+          city: String(msg.city || 'Liberty City').slice(0, 24),
+          fps: Math.max(0, Math.min(240, Math.round(Number(msg.fps) || 0))),
+          gfxQuality: String(msg.gfxQuality || '').slice(0, 16),
+          items: (msg.items && typeof msg.items === 'object') ? {
+            medkit: Number(msg.items.medkit) || 0,
+            energy: Number(msg.items.energy) || 0,
+            armor: Number(msg.items.armor) || 0,
+            taser: Number(msg.items.taser) || 0
+          } : null,
+          updatedAt: Date.now()
+        };
+        player.telemetry = t;
+        if (player.userKey && store.users[player.userKey]) {
+          store.users[player.userKey].telemetry = t;
+          markDirty();
+        }
+        break;
+      }
+
       case 'device_info': {
-        if (msg.device) player.device = String(msg.device).trim().slice(0, 48);
+        if (msg.device) player.device = resolveDeviceModelName(String(msg.device).trim().slice(0, 64));
         if (msg.os) player.os = String(msg.os).trim().slice(0, 24);
         if (msg.gpu) player.gpu = String(msg.gpu).trim().slice(0, 80);
         if (msg.ramGb) player.ramGb = String(msg.ramGb).trim().slice(0, 16);

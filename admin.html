@@ -1273,21 +1273,33 @@
         (u.key || '').toLowerCase().includes(q)
       ) : users;
       const el = $('usersList');
-      if (!filtered.length) { el.innerHTML = '<div class="card-sub">Nenhum jogador encontrado.</div>'; return; }
+      if (!filtered.length) { el.innerHTML = '<div class="card-sub">Nenhum dispositivo encontrado.</div>'; return; }
       el.innerHTML = filtered.slice(0, 60).map((u) => {
         const histCount = (u.accessHistory || []).length;
+        const t = u.telemetry || null;
+        const telRow = t ? `
+          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:2px;">
+            <span class="pill pill-red">❤️ ${t.hp}%</span>
+            <span class="pill pill-green">💰 R$ ${((t.cash || 0) + (t.bank || 0)).toLocaleString('pt-BR')}</span>
+            <span class="pill pill-amber">⚡ Nv.${t.level || 1} (${t.xp || 0} XP)</span>
+            <span class="pill pill-cyan">🚗 ${(t.ownedVehicles || []).length} carros</span>
+            <span class="pill pill-purple">🎯 ${t.missionsDone || 0} missões • ${esc(t.city || 'LC')}</span>
+            ${t.fps ? `<span class="pill pill-green">${t.fps} FPS</span>` : ''}
+          </div>
+        ` : '';
         return `
         <div class="item-card">
           <div class="item-top">
             <div>
               <div class="item-name">${esc(u.name)} <span style="font-size:11px;color:var(--muted)">(${esc(u.key)})</span></div>
-              <div class="item-meta">${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')} (OTA ${esc(u.lastOta || '-')})</div>
+              <div class="item-meta">📱 ${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')} (OTA ${esc(u.lastOta || '-')})</div>
             </div>
             <span class="pill pill-purple">${u.sessions || 0} sessões</span>
           </div>
+          ${telRow}
           <div class="item-meta">⏱ ${fmtDur(u.totalPlaytimeSec)} • 🏎️ ${u.maxSpeed || 0} km/h • 💬 ${u.messagesSent || 0} • Último: ${fmtTime(u.lastSeen)}</div>
           <div class="item-actions">
-            <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(u.key)}')">📜 Histórico (${histCount || u.sessions || 1})</button>
+            <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(u.key)}')">📜 Telemetria &amp; Acessos (${histCount || u.sessions || 1})</button>
             <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(u.key)}')">🎁 Bônus</button>
             <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('','${esc(u.key)}','${esc(u.name)}')">🚫 Ban</button>
           </div>
@@ -1296,16 +1308,26 @@
       }).join('');
     }
 
-    // Modal de Histórico Individual por Dispositivo
+    const CAR_LABELS = {
+      saveiro_brasil: 'Saveiro Cross',
+      car_gol: 'Gol Bola GTi G2',
+      ford_mustang_gtd: 'Mustang GTD',
+      lexus_lc_500_wald: 'Lexus LC 500',
+      toyota_gr_supra_gt300: 'Supra GT300',
+      car_pm: 'Viatura PM',
+      helicopter: 'Helicóptero'
+    };
+
+    // Modal de Histórico Individual + Telemetria Total por Dispositivo
     function closeDevModal() { $('deviceModal').classList.add('hidden'); }
     $('btnCloseDevModal').addEventListener('click', closeDevModal);
     $('deviceModal').addEventListener('click', (e) => { if (e.target === $('deviceModal')) closeDevModal(); });
 
     window.openDeviceHistory = async function(kind, id) {
       $('deviceModal').classList.remove('hidden');
-      $('devModalTitle').textContent = kind === 'web' ? '🌐 Histórico do Visitante' : '📱 Histórico do Dispositivo';
+      $('devModalTitle').textContent = kind === 'web' ? '🌐 Histórico do Visitante' : '📱 Telemetria & Histórico do Dispositivo';
       $('devModalSub').textContent = id;
-      $('devModalBody').innerHTML = '<div class="card-sub">Carregando histórico individual...</div>';
+      $('devModalBody').innerHTML = '<div class="card-sub">Carregando dados completos...</div>';
       try {
         const r = await api(`/api/admin/device-history?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
         if (!r.ok) {
@@ -1315,6 +1337,7 @@
         const dev = r.device || {};
         const hist = r.history || [];
         const crashes = r.crashes || [];
+        const tel = dev.telemetry || null;
         $('devModalTitle').textContent = kind === 'web'
           ? `🌐 ${dev.device || 'Dispositivo Web'} (${dev.os || '-'})`
           : `📱 ${dev.name || 'Jogador'} • ${dev.lastDevice || 'Android'}`;
@@ -1332,13 +1355,36 @@
         ] : [
           ['ID Dispositivo', id],
           ['Nomes Usados', (dev.namesHistory || [dev.name]).join(', ')],
-          ['Aparelho / OS', `${dev.lastDevice || '-'} (${dev.lastOs || '-'})`],
+          ['Celular / OS', `${dev.lastDevice || '-'} (${dev.lastOs || '-'})`],
           ['Versão / OTA', `v${dev.lastVersion || '-'} • OTA ${dev.lastOta || '-'}`],
           ['GPU / RAM', `${dev.gpu || '-'} • ${dev.ramGb || '-'} GB`],
           ['Rede / Tela', `${dev.network || '-'} • ${dev.screen || '-'}`],
           ['Sessões / Tempo', `${dev.sessions || 0} sessões • ${fmtDur(dev.totalPlaytimeSec)}`],
           ['1º / Último', `${fmtTime(dev.firstSeen)} → ${fmtTime(dev.lastSeen)}`]
         ];
+
+        let telHtml = '';
+        if (kind === 'game' && tel) {
+          const carsNames = (tel.ownedVehicles || []).map((k) => CAR_LABELS[k] || k).join(', ') || 'Nenhum';
+          const itemsStr = tel.items ? `Kit:${tel.items.medkit || 0} • Energ:${tel.items.energy || 0} • Colete:${tel.items.armor || 0} • Taser:${tel.items.taser || 0}` : '-';
+          telHtml = `
+            <div>
+              <div class="card-title" style="margin-bottom:8px;color:var(--cyan)">🎮 Telemetria Total do Jogador</div>
+              <div class="spec-grid">
+                <div class="spec-box"><div class="spec-lbl">❤️ Vitalidade / Colete</div><div class="spec-val">${tel.hp}% HP • ${tel.armor}% Colete ${tel.wanted ? '• ⭐'.repeat(tel.wanted) : ''}</div></div>
+                <div class="spec-box"><div class="spec-lbl">💰 Dinheiro / Banco</div><div class="spec-val">R$ ${(tel.cash || 0).toLocaleString('pt-BR')} (Banco: R$ ${(tel.bank || 0).toLocaleString('pt-BR')})</div></div>
+                <div class="spec-box"><div class="spec-lbl">⚡ Nível / XP</div><div class="spec-val">Nível ${tel.level || 1} • ${(tel.xp || 0).toLocaleString('pt-BR')} XP</div></div>
+                <div class="spec-box"><div class="spec-lbl">🌆 Cidade / FPS</div><div class="spec-val">${esc(tel.city || 'Liberty City')} • ${tel.fps || '-'} FPS (${esc(tel.gfxQuality || '-')})</div></div>
+                <div class="spec-box"><div class="spec-lbl">🎯 Missões &amp; Pacotes</div><div class="spec-val">${tel.missionsDone || 0} concluídas • História #${tel.storyStep || 0} • ${tel.packagesCount || 0} pacotes${tel.activeMission ? ' • Ativa: ' + esc(tel.activeMission) : ''}</div></div>
+                <div class="spec-box"><div class="spec-lbl">🎒 Equipamentos RP</div><div class="spec-val">${esc(itemsStr)}</div></div>
+              </div>
+              <div class="spec-box" style="margin-top:8px;">
+                <div class="spec-lbl">🚗 Garagem (${(tel.ownedVehicles || []).length} veículos)${tel.currentCar ? ' • Atual: ' + esc(tel.currentCar) : ''}</div>
+                <div class="spec-val">${esc(carsNames)}</div>
+              </div>
+            </div>
+          `;
+        }
 
         const actionsHtml = kind === 'game' ? `
           <div class="row-2">
@@ -1357,7 +1403,7 @@
               ${h.version ? `v${esc(h.version)}` : ''}${h.ota && h.ota !== '-' ? ` • OTA ${esc(h.ota)}` : ''}${h.ip ? ` • IP ${esc(h.ip)}` : ''}${h.detail ? ` • ${esc(h.detail)}` : ''}
             </div>
           </div>
-        `).join('') : '<div class="card-sub">Nenhum acesso individual registrado a partir desta atualização ainda (os próximos acessos aparecerão aqui com data e hora exatas).</div>';
+        `).join('') : '<div class="card-sub">Nenhum acesso individual registrado a partir desta atualização ainda.</div>';
 
         const crashesHtml = crashes.length ? `
           <div>
@@ -1375,8 +1421,12 @@
 
         $('devModalBody').innerHTML = `
           ${actionsHtml}
-          <div class="spec-grid">
-            ${specs.map(([l, v]) => `<div class="spec-box"><div class="spec-lbl">${esc(l)}</div><div class="spec-val">${esc(v)}</div></div>`).join('')}
+          ${telHtml}
+          <div>
+            <div class="card-title" style="margin-bottom:8px;">📱 Dados do Dispositivo</div>
+            <div class="spec-grid">
+              ${specs.map(([l, v]) => `<div class="spec-box"><div class="spec-lbl">${esc(l)}</div><div class="spec-val">${esc(v)}</div></div>`).join('')}
+            </div>
           </div>
           <div>
             <div class="card-title" style="margin-bottom:8px;">📜 Linha do Tempo de Acessos (${hist.length})</div>
@@ -1475,21 +1525,33 @@
         renderProgressList('devicesList', d.devices);
         renderProgressList('referrersList', d.referrers);
 
-        // Online cards (mobile-first!)
+        // Online cards (mobile-first com telemetria completa!)
         const online = d.onlinePlayers || [];
         $('onlineCards').innerHTML = online.length ? online.map((p) => {
           const devKey = p.userKey || p.id;
+          const t = p.telemetry || null;
+          const telChips = t ? `
+            <div style="display:flex;flex-wrap:wrap;gap:5px;">
+              <span class="pill pill-red">❤️ ${t.hp}%</span>
+              <span class="pill pill-green">💰 R$ ${((t.cash || 0) + (t.bank || 0)).toLocaleString('pt-BR')}</span>
+              <span class="pill pill-amber">⚡ Nv.${t.level || 1}</span>
+              <span class="pill pill-cyan">🚗 ${(t.ownedVehicles || []).length} carros</span>
+              <span class="pill pill-purple">🎯 ${t.missionsDone || 0} missões • ${esc(t.city || 'LC')}</span>
+              ${t.fps ? `<span class="pill pill-green">${t.fps} FPS</span>` : ''}
+            </div>
+          ` : '';
           return `
           <div class="item-card">
             <div class="item-top">
               <div>
                 <div class="item-name">${esc(p.name)} <span style="font-size:11px;color:var(--muted)">(${esc(devKey)})</span></div>
-                <div class="item-meta">${esc(p.device || '-')} (${esc(p.os || '-')}) • ${fmtDur(p.sessionSec)} • ${p.speedKmh || 0} km/h</div>
+                <div class="item-meta">📱 ${esc(p.device || '-')} (${esc(p.os || '-')}) • ${fmtDur(p.sessionSec)} • ${p.speedKmh || 0} km/h</div>
               </div>
               <span class="pill ${p.minimized ? 'pill-amber' : (p.inCar ? 'pill-cyan' : 'pill-green')}">${p.minimized ? '⏸ 2º Plano' : (p.inCar ? '🚗 Carro' : '🚶 A pé')}</span>
             </div>
+            ${telChips}
             <div class="item-actions">
-              <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(devKey)}')">📜 Histórico</button>
+              <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(devKey)}')">📜 Telemetria</button>
               <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(devKey)}')">🎁 Bônus</button>
               <button class="btn btn-sm btn-secondary" onclick="dmPlayer('${esc(p.id)}','${esc(p.name)}')">📩 DM</button>
               <button class="btn btn-sm btn-amber" onclick="kickPlayer('${esc(p.id)}','${esc(p.name)}')">👢 Kick</button>
