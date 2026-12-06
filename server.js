@@ -104,6 +104,7 @@ function createDefaultStore() {
     crashReports: [],   // [{ ts, deviceId, playerName, appVersion, device, os, gpu, ramGb, cpuCores, screen, network, cause, reason, stack, context }]
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
+    latestNativePush: null, // { id, title, body, ts } - notificacao nativa Android (barra de notificacoes)
     bonuses: [],        // [{ id, targetDeviceId, amount, xp, reason, ts, claimedBy, seenDetails }]
     bans: [],           // [{ id, target, name, reason, ts }]
     maintenance: { enabled: false, message: 'Servidor em manutenção rápida. Voltamos em instantes!' },
@@ -890,6 +891,7 @@ function buildAdminDashboardData() {
     recentEvents: store.recentEvents.slice(0, 80),
     crashReports: (store.crashReports || []).slice(0, 100),
     latestPush: store.latestPush || null,
+    latestNativePush: store.latestNativePush || null,
     bonuses: (store.bonuses || []).slice(0, 25),
     bans: (store.bans || []).slice(0, 100),
     maintenance: store.maintenance || { enabled: false, message: 'Servidor em manutenção rápida. Voltamos em instantes!' },
@@ -950,7 +952,13 @@ const server = http.createServer(async (req, res) => {
       const alreadyClaimed = devId && Array.isArray(b.claimedBy) && b.claimedBy.includes(devId);
       return matchTarget && !alreadyClaimed;
     });
-    sendJson(res, 200, { ok: true, push: store.latestPush || null, bonuses: pendingBonuses });
+    sendJson(res, 200, { ok: true, push: store.latestPush || null, nativePush: store.latestNativePush || null, bonuses: pendingBonuses });
+    return;
+  }
+
+  // 1C. Endpoint leve de Notificacao Nativa Android (usado pelo JobService em 2o plano)
+  if (pathname === '/api/push/native' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, push: store.latestNativePush || null });
     return;
   }
 
@@ -2142,6 +2150,32 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/admin/native-push' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (body.clear) {
+        store.latestNativePush = null;
+        saveStoreNow();
+        logEvent('admin', 'Push Android limpo', 'Notificação nativa Android removida pelo painel', getClientIp(req));
+        sendJson(res, 200, { ok: true, push: null, sentTo: 0 });
+        return;
+      }
+      const title = String(body.title || 'Brasil RP • Novidade').trim().slice(0, 64) || 'Brasil RP • Novidade';
+      const msgBody = String(body.body || '').trim().slice(0, 240);
+      if (!msgBody) return sendJson(res, 400, { ok: false, error: 'Mensagem push vazia.' });
+      const pushObj = {
+        id: 'npush_' + Date.now(),
+        title,
+        body: msgBody,
+        ts: Date.now()
+      };
+      store.latestNativePush = pushObj;
+      saveStoreNow();
+      broadcast({ type: 'native_push', push: pushObj });
+      logEvent('admin', 'Push Android enviado', `${pushObj.title}: ${pushObj.body}`, getClientIp(req));
+      sendJson(res, 200, { ok: true, push: pushObj, sentTo: players.size });
+      return;
+    }
+
     if (pathname === '/api/admin/bonus' && req.method === 'POST') {
       const body = await readJsonBody(req);
       if (!Array.isArray(store.bonuses)) store.bonuses = [];
@@ -2408,6 +2442,7 @@ wss.on('connection', (ws, req) => {
     players: others,
     onlineCount: players.size,
     latestPush: store.latestPush || null,
+    latestNativePush: store.latestNativePush || null,
     bonuses: (store.bonuses || []).slice(0, 10)
   });
 
