@@ -104,6 +104,7 @@ function createDefaultStore() {
     recentEvents: [],   // [{ ts, type, label, detail, ip }]
     crashReports: [],   // [{ ts, deviceId, playerName, appVersion, device, os, gpu, ramGb, cpuCores, screen, network, cause, reason, stack, context }]
     antiCheatAlerts: [], // [{ ts, deviceId, playerName, type, severity, detail, ip }]
+    shopState: {},      // deviceId -> { lastDailyDate, streak, rewardDay, rewardCountToday, lastRewardAt }
     deviceSignatures: {}, // sigHash -> BRP-XXXXXX
     latestPush: null,   // { id, title, body, ts }
     latestNativePush: null, // { id, title, body, ts } - notificacao nativa Android (barra de notificacoes)
@@ -1082,6 +1083,119 @@ const server = http.createServer(async (req, res) => {
       markDirty();
     }
     sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  // 1E. Loja Oficial Brasil RP (Status, Bônus Diário e Recompensas por Vídeo validadas no servidor)
+  const DAILY_TABLE = [
+    { day: 1, cash: 1500,  coins: 10 },
+    { day: 2, cash: 2500,  coins: 15 },
+    { day: 3, cash: 3500,  coins: 20 },
+    { day: 4, cash: 5000,  coins: 25 },
+    { day: 5, cash: 7500,  coins: 35 },
+    { day: 6, cash: 10000, coins: 50 },
+    { day: 7, cash: 20000, coins: 100 }
+  ];
+  const REWARD_TABLE = {
+    cash:         { cash: 3500, coins: 0,  label: '+R$ 3.500 Dinheiro RP' },
+    coins:        { cash: 0,    coins: 15, label: '+15 💎 BRP Coins' },
+    supply:       { cash: 0,    coins: 0,  label: 'Kit Sobrevivência (Cura + Colete + Munição)' },
+    repair:       { cash: 0,    coins: 0,  label: 'Reparo Total + Nitro 150%' },
+    clear_wanted: { cash: 0,    coins: 0,  label: 'Zerar Procurado' }
+  };
+
+  if (pathname === '/api/shop/status' && req.method === 'GET') {
+    const devId = String(urlObj.searchParams.get('deviceId') || '').trim().slice(0, 64);
+    if (!store.shopState || typeof store.shopState !== 'object') store.shopState = {};
+    const st = (devId && store.shopState[devId]) || {};
+    const today = new Date().toISOString().slice(0, 10);
+    const claimedToday = st.lastDailyDate === today;
+    const rewardCountToday = st.rewardDay === today ? (st.rewardCountToday || 0) : 0;
+    const cooldownLeftSec = st.lastRewardAt ? Math.max(0, Math.ceil((180000 - (Date.now() - st.lastRewardAt)) / 1000)) : 0;
+    sendJson(res, 200, {
+      ok: true,
+      today,
+      streak: st.streak || 0,
+      claimedToday,
+      rewardCountToday,
+      maxRewardsPerDay: 12,
+      cooldownLeftSec,
+      dailyTable: DAILY_TABLE
+    });
+    return;
+  }
+
+  if (pathname === '/api/shop/daily-claim' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const devId = String(body.deviceId || '').trim().slice(0, 64);
+    if (!devId) return sendJson(res, 400, { ok: false, error: 'missing_device' });
+    if (!store.shopState || typeof store.shopState !== 'object') store.shopState = {};
+    const st = store.shopState[devId] || { lastDailyDate: '', streak: 0, rewardDay: '', rewardCountToday: 0, lastRewardAt: 0 };
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    const yesterday = new Date(now - 86400000).toISOString().slice(0, 10);
+    if (st.lastDailyDate === today) {
+      return sendJson(res, 409, { ok: false, alreadyClaimed: true, streak: st.streak || 1 });
+    }
+    const nextStreak = (st.lastDailyDate === yesterday) ? ((st.streak % 7) + 1) : 1;
+    const prize = DAILY_TABLE[nextStreak - 1] || DAILY_TABLE[0];
+    st.lastDailyDate = today;
+    st.streak = nextStreak;
+    store.shopState[devId] = st;
+    for (const p of players.values()) {
+      if (p.userKey === devId || p.deviceId === devId) {
+        p.allowedBonusCash = (p.allowedBonusCash || 0) + prize.cash;
+      }
+    }
+    saveStoreNow();
+    logEvent('shop', 'Bônus Diário', `${devId} resgatou Dia ${nextStreak} (+R$ ${prize.cash}, +${prize.coins} 💎)`, getClientIp(req));
+    sendJson(res, 200, { ok: true, day: nextStreak, cash: prize.cash, coins: prize.coins });
+    return;
+  }
+
+  if (pathname === '/api/shop/reward-claim' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const devId = String(body.deviceId || '').trim().slice(0, 64);
+    const rewardType = String(body.rewardType || '').trim();
+    const def = REWARD_TABLE[rewardType];
+    if (!devId || !def) return sendJson(res, 400, { ok: false, error: 'invalid_reward' });
+    if (!store.shopState || typeof store.shopState !== 'object') store.shopState = {};
+    const st = store.shopState[devId] || { lastDailyDate: '', streak: 0, rewardDay: '', rewardCountToday: 0, lastRewardAt: 0 };
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (st.rewardDay !== today) {
+      st.rewardDay = today;
+      st.rewardCountToday = 0;
+    }
+    if (st.rewardCountToday >= 12) {
+      return sendJson(res, 429, { ok: false, error: 'Limite diário de 12 vídeos atingido. Volte amanhã!' });
+    }
+    const elapsed = now - (st.lastRewardAt || 0);
+    if (st.lastRewardAt && elapsed < 120000) {
+      const waitSec = Math.ceil((120000 - elapsed) / 1000);
+      return sendJson(res, 429, { ok: false, error: `Aguarde ${waitSec}s para o próximo vídeo premiado.`, waitSec });
+    }
+    st.rewardCountToday += 1;
+    st.lastRewardAt = now;
+    store.shopState[devId] = st;
+    if (def.cash > 0) {
+      for (const p of players.values()) {
+        if (p.userKey === devId || p.deviceId === devId) {
+          p.allowedBonusCash = (p.allowedBonusCash || 0) + def.cash;
+        }
+      }
+    }
+    saveStoreNow();
+    logEvent('shop', 'Vídeo Premiado', `${devId} resgatou ${def.label} (${st.rewardCountToday}/12 hoje)`, getClientIp(req));
+    sendJson(res, 200, {
+      ok: true,
+      rewardType,
+      cash: def.cash,
+      coins: def.coins,
+      label: def.label,
+      remainingToday: Math.max(0, 12 - st.rewardCountToday),
+      cooldownSec: 120
+    });
     return;
   }
 
