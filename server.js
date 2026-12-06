@@ -2541,6 +2541,43 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'p2p_action': {
+        const targetId = String(msg.to || '').trim();
+        const action = String(msg.action || '').trim().slice(0, 24);
+        const target = players.get(targetId);
+        if (!target || target.id === id) break;
+        const dist = Math.hypot((target.x || 0) - (player.x || 0), (target.z || 0) - (player.z || 0));
+        // Interacoes fisicas exigem proximidade real (<= 14m, tolerando leve lag de rede)
+        if (action !== 'ko_reward' && dist > 14.0) {
+          safeSend(ws, { type: 'p2p_err', message: 'Jogador muito longe para interagir.' });
+          break;
+        }
+        const nowMs = Date.now();
+        if (action === 'punch' || action === 'taser') {
+          if (player.lastPvpAt && nowMs - player.lastPvpAt < 450) break;
+          player.lastPvpAt = nowMs;
+        }
+        const amount = Math.max(0, Math.min(500000, Math.round(Number(msg.amount) || 0)));
+        const damage = Math.max(0, Math.min(40, Math.round(Number(msg.damage) || 18)));
+        const ev = {
+          type: 'p2p_event',
+          from: id,
+          fromName: player.name,
+          action,
+          amount,
+          damage,
+          ts: nowMs
+        };
+        safeSend(target.ws, ev);
+        safeSend(ws, { type: 'p2p_ack', to: targetId, toName: target.name, action, amount, damage, ts: nowMs });
+        if (action === 'donate' && amount > 0) {
+          logEvent('rp', 'Doação entre jogadores', `${player.name} doou R$ ${amount} para ${target.name}`, ip);
+        } else if (action === 'punch' || action === 'taser') {
+          logEvent('pvp', action === 'taser' ? 'Taser PvP' : 'Briga PvP', `${player.name} atingiu ${target.name}`, ip);
+        }
+        break;
+      }
+
       case 'chat': {
         const text = String(msg.text || '').trim().slice(0, 160);
         if (!text) return;
