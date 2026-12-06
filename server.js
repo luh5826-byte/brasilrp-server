@@ -632,6 +632,12 @@ function publicPlayer(p) {
     name: p.name,
     charId: p.charId || 'cool_man',
     carType: p.carType || '',
+    carColor: p.carColor || '',
+    hasCar: !!p.hasCar,
+    carX: Number.isFinite(p.carX) ? p.carX : p.x,
+    carY: Number.isFinite(p.carY) ? p.carY : p.y,
+    carZ: Number.isFinite(p.carZ) ? p.carZ : p.z,
+    carRotY: Number.isFinite(p.carRotY) ? p.carRotY : p.rotY,
     x: p.x,
     y: p.y,
     z: p.z,
@@ -2404,6 +2410,12 @@ wss.on('connection', (ws, req) => {
         if (Number.isFinite(msg.rotY)) player.rotY = msg.rotY;
         if (typeof msg.charId === 'string' && msg.charId) player.charId = msg.charId.slice(0, 32);
         if (typeof msg.carType === 'string') player.carType = msg.carType.slice(0, 40);
+        if (typeof msg.carColor === 'string') player.carColor = msg.carColor.slice(0, 20);
+        if (typeof msg.hasCar === 'boolean') player.hasCar = msg.hasCar;
+        if (Number.isFinite(msg.carX)) player.carX = msg.carX;
+        if (Number.isFinite(msg.carY)) player.carY = msg.carY;
+        if (Number.isFinite(msg.carZ)) player.carZ = msg.carZ;
+        if (Number.isFinite(msg.carRotY)) player.carRotY = msg.carRotY;
         if (Number.isFinite(msg.speed)) {
           player.speed = msg.speed;
           const kmh = Math.round(Math.abs(msg.speed) * 3.6);
