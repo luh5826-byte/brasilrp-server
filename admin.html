@@ -645,12 +645,19 @@
             <div class="card-head">
               <div>
                 <div class="card-title">🗺️ Radar Ao Vivo</div>
-                <div class="card-sub">Posição em tempo real dos jogadores</div>
+                <div class="card-sub" id="radarMapSub">Posição em tempo real dos jogadores</div>
               </div>
-              <span class="pill pill-green" id="onlineCapacity">0 / 64</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+                <select id="radarMapMode" class="select" style="width:auto;padding:4px 8px;font-size:11px;min-height:28px">
+                  <option value="auto">Mapa: Auto</option>
+                  <option value="lc">Liberty City</option>
+                  <option value="ls">Los Santos</option>
+                </select>
+                <span class="pill pill-green" id="onlineCapacity">0 / 64</span>
+              </div>
             </div>
             <div class="radar-wrap">
-              <canvas id="radarCanvas" width="380" height="380"></canvas>
+              <canvas id="radarCanvas" width="420" height="420"></canvas>
             </div>
           </div>
 
@@ -1278,32 +1285,191 @@
       }).join('');
     }
 
+    const radarLcImg = new Image();
+    let radarLcReady = false;
+    radarLcImg.onload = () => {
+      radarLcReady = true;
+      if (lastData && !$('tab-online').classList.contains('hidden')) {
+        drawRadar(lastData.onlinePlayers || []);
+      }
+    };
+    radarLcImg.src = '/radar_lc.jpg';
+
+    if ($('radarMapMode')) {
+      $('radarMapMode').addEventListener('change', () => {
+        if (lastData) drawRadar(lastData.onlinePlayers || []);
+      });
+    }
+
+    function detectRadarCity(players) {
+      const sel = $('radarMapMode') ? $('radarMapMode').value : 'auto';
+      if (sel === 'lc' || sel === 'ls') return sel;
+      if (!players || !players.length) return 'lc';
+      let lsCount = 0;
+      for (const p of players) {
+        const x = p.x || 0, z = p.z || 0;
+        const telCity = (p.telemetry && p.telemetry.city) ? String(p.telemetry.city).toLowerCase() : '';
+        if (telCity.includes('santos') || Math.abs(x) > 980 || z > 320 || z < -1520) lsCount++;
+      }
+      return lsCount > (players.length / 2) ? 'ls' : 'lc';
+    }
+
+    function drawLosSantosBackdrop(ctx, w, h) {
+      // Oceano
+      const sea = ctx.createLinearGradient(0, 0, 0, h);
+      sea.addColorStop(0, '#071a2f');
+      sea.addColorStop(1, '#0b2948');
+      ctx.fillStyle = sea;
+      ctx.fillRect(0, 0, w, h);
+
+      const toPx = (wx, wz) => [
+        ((wx + 3400) / 6800) * w,
+        ((wz + 3600) / 7200) * h
+      ];
+
+      // Silhueta da ilha de Los Santos / Blaine County
+      ctx.fillStyle = '#1b2b22';
+      ctx.strokeStyle = '#335945';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const island = [
+        [-2100, -2900], [400, -3100], [2300, -2200], [2700, -400],
+        [2100, 1400], [1100, 2900], [-300, 3150], [-1450, 3050],
+        [-2000, 2200], [-2550, 800], [-2400, -1200]
+      ];
+      island.forEach(([ix, iz], idx) => {
+        const [px, py] = toPx(ix, iz);
+        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Área urbana de Los Santos (sul)
+      ctx.fillStyle = 'rgba(71, 85, 105, 0.55)';
+      const [ux0, uy0] = toPx(-1450, 700);
+      const [ux1, uy1] = toPx(1350, 2750);
+      ctx.fillRect(ux0, uy0, ux1 - ux0, uy1 - uy0);
+
+      // Monte Chiliad (norte)
+      const [mx, my] = toPx(450, -1800);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.beginPath(); ctx.arc(mx, my, w * 0.11, 0, Math.PI * 2); ctx.fill();
+
+      // Rodovias principais
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.lineWidth = 1.6;
+      const roads = [
+        [[-1800, 1900], [-1500, 200], [-1600, -1600], [450, -2400], [2100, -1200], [1700, 1400], [500, 2400], [-1100, 2600]],
+        [[-1100, 2600], [-100, 1600], [300, 200], [450, -1800]]
+      ];
+      for (const rd of roads) {
+        ctx.beginPath();
+        rd.forEach(([rx, rz], i) => {
+          const [px, py] = toPx(rx, rz);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+
+      // Pontos de referência
+      const labels = [
+        ['Monte Chiliad', 450, -1800],
+        ['Vinewood', 100, 750],
+        ['Centro LS', 150, 1650],
+        ['Aeroporto LSIA', -1110, 2920],
+        ['Porto LS', 850, 2650]
+      ];
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+      ctx.font = 'bold 10px system-ui';
+      ctx.textAlign = 'center';
+      for (const [txt, lx, lz] of labels) {
+        const [px, py] = toPx(lx, lz);
+        ctx.fillText(txt, px, py);
+      }
+      ctx.textAlign = 'left';
+    }
+
     function drawRadar(players) {
       const canvas = $('radarCanvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       const w = canvas.width, h = canvas.height;
+      const city = detectRadarCity(players);
+      if ($('radarMapSub')) {
+        $('radarMapSub').textContent = city === 'ls'
+          ? 'Mapa: Los Santos • Posição em tempo real'
+          : 'Mapa: Liberty City (Satélite Real) • Posição em tempo real';
+      }
+
       ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      if (city === 'lc') {
+        ctx.fillStyle = '#08182b';
+        ctx.fillRect(0, 0, w, h);
+        if (radarLcReady) {
+          ctx.globalAlpha = 0.88;
+          ctx.drawImage(radarLcImg, 0, 0, w, h);
+          ctx.globalAlpha = 1.0;
+        }
+      } else {
+        drawLosSantosBackdrop(ctx, w, h);
+      }
+
+      // Grade sutil sobre o mapa
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
       ctx.lineWidth = 1;
       for (let i = 1; i < 8; i++) {
         const p = (w / 8) * i;
         ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(0,229,255,0.22)';
-      ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
-      const range = 1200;
+
+      // Projeção exata por mapa
+      const project = (x, z) => {
+        if (city === 'lc') {
+          // Bounds exatos do minimap_real.jpg: minX=-930, W=1149*1.5=1723.5, minY=-196, H=1079*1.5=1618.5
+          const u = (x + 930) / 1723.5;
+          const v = 1 - ((-z + 196) / 1618.5);
+          return [Math.max(12, Math.min(w - 12, u * w)), Math.max(12, Math.min(h - 12, v * h))];
+        }
+        const u = (x + 3400) / 6800;
+        const v = (z + 3600) / 7200;
+        return [Math.max(12, Math.min(w - 12, u * w)), Math.max(12, Math.min(h - 12, v * h))];
+      };
+
       for (const p of players) {
-        const px = Math.max(12, Math.min(w - 12, (w / 2) + ((p.x || 0) / range) * (w / 2)));
-        const py = Math.max(12, Math.min(h - 12, (h / 2) + ((p.z || 0) / range) * (h / 2)));
-        ctx.fillStyle = p.inCar ? '#00e5ff' : '#22c55e';
-        ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#eef2ff';
-        ctx.font = '11px system-ui';
-        ctx.fillText(p.name || p.id, px + 8, py + 4);
+        const [px, py] = project(p.x || 0, p.z || 0);
+        const col = p.minimized ? '#f59e0b' : (p.inCar ? '#00e5ff' : '#22c55e');
+
+        // Halo externo
+        ctx.fillStyle = p.minimized ? 'rgba(245,158,11,0.28)' : (p.inCar ? 'rgba(0,229,255,0.28)' : 'rgba(34,197,94,0.28)');
+        ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill();
+
+        // Ponto central
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#060a14';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Label com fundo escuro legível
+        const label = (p.inCar ? '🚗 ' : '') + (p.name || p.id);
+        ctx.font = 'bold 11px system-ui';
+        const tw = ctx.measureText(label).width;
+        const lx = Math.min(w - tw - 10, px + 9);
+        const ly = Math.max(16, py - 8);
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.82)';
+        ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(label, lx, ly);
       }
+
+      // Legenda no rodapé do radar
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
+      ctx.fillRect(8, h - 24, 210, 18);
+      ctx.font = '10px system-ui';
+      ctx.fillStyle = '#22c55e'; ctx.fillText('● A pé', 14, h - 12);
+      ctx.fillStyle = '#00e5ff'; ctx.fillText('● Veículo', 66, h - 12);
+      ctx.fillStyle = '#f59e0b'; ctx.fillText('● 2º plano', 132, h - 12);
     }
 
     function renderUsers(users) {
@@ -1435,17 +1601,44 @@
           </div>
         ` : '';
 
-        const histHtml = hist.length ? hist.map((h) => `
+        const histHtml = hist.length ? hist.map((h) => {
+          const isOnline = h.status === 'online';
+          const isMin = h.status === 'minimized';
+          const statusBadge = isOnline
+            ? '<span class="pill pill-green">🟢 Online agora</span>'
+            : (isMin ? '<span class="pill pill-amber">📴 Minimizou</span>'
+              : (h.type === 'session' ? '<span class="pill pill-cyan">🔌 Encerrada</span>' : ''));
+          const durTxt = typeof h.durationSec === 'number'
+            ? `⏱ <b>${fmtDur(h.durationSec)}</b>`
+            : '';
+          const rangeTxt = h.endedAt
+            ? `${fmtTime(h.ts)} → ${fmtTime(h.endedAt)}`
+            : fmtTime(h.ts);
+          const extraBadges = [
+            h.city ? `🌆 ${esc(h.city)}` : '',
+            h.device ? `📱 ${esc(h.device)}` : '',
+            h.network ? `📶 ${esc(h.network)}` : '',
+            h.version ? `v${esc(h.version)}${h.ota && h.ota !== '-' ? ` (OTA ${esc(h.ota)})` : ''}` : '',
+            h.maxSpeed ? `🏎️ ${h.maxSpeed} km/h` : '',
+            h.messages ? `💬 ${h.messages} msgs` : '',
+            h.fps ? `⚡ ${h.fps} FPS` : '',
+            typeof h.money === 'number' ? `💰 R$ ${h.money.toLocaleString('pt-BR')}` : '',
+            h.ip ? `🌐 ${esc(h.ip)}` : ''
+          ].filter(Boolean).join(' • ');
+          return `
           <div class="tl-item t-${esc(h.type || 'info')}">
-            <div class="tl-top">
-              <b>${esc(h.label || h.type)}</b>
-              <span class="feed-time">${fmtTime(h.ts)}</span>
+            <div class="tl-top" style="gap:6px;flex-wrap:wrap">
+              <b>${esc(h.label || h.type)} ${durTxt}</b>
+              <div style="display:flex;align-items:center;gap:6px">
+                ${statusBadge}
+                <span class="feed-time">${rangeTxt}</span>
+              </div>
             </div>
-            <div class="item-meta">
-              ${h.version ? `v${esc(h.version)}` : ''}${h.ota && h.ota !== '-' ? ` • OTA ${esc(h.ota)}` : ''}${h.ip ? ` • IP ${esc(h.ip)}` : ''}${h.detail ? ` • ${esc(h.detail)}` : ''}
+            <div class="item-meta" style="margin-top:4px;line-height:1.45">
+              ${extraBadges || (h.detail ? esc(h.detail) : '-')}
             </div>
-          </div>
-        `).join('') : '<div class="card-sub">Nenhum acesso individual registrado a partir desta atualização ainda.</div>';
+          </div>`;
+        }).join('') : '<div class="card-sub">Nenhum acesso individual registrado a partir desta atualização ainda.</div>';
 
         const crashesHtml = crashes.length ? `
           <div>

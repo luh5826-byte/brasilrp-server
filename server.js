@@ -13,6 +13,7 @@ const GH_BACKUP_REPO = (process.env.GH_BACKUP_REPO || 'luh5826-byte/brasilrp-dat
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const ADMIN_HTML_FILE = path.join(__dirname, 'admin.html');
+const RADAR_LC_IMG_FILE = path.join(__dirname, 'radar_lc.jpg');
 const REC_ADMIN_HTML_FILE = path.join(__dirname, 'rec_admin.html');
 const MISIDE_ADMIN_HTML_FILE = path.join(__dirname, 'miside_admin.html');
 
@@ -622,13 +623,29 @@ function upsertUserRecord(player, isNewSession = false) {
     pushUnique(d.uniquePlayers, key);
     const h = getHourlyBucket(now);
     h.gameSessions += 1;
+    const sessId = 'sess_' + now + '_' + (player.id || Math.floor(Math.random() * 9999));
+    player.sessionId = sessId;
+    player.sessionMaxSpeed = 0;
+    player.sessionMessages = 0;
     pushDeviceAccess(u, {
+      id: sessId,
       ts: now,
+      endedAt: null,
+      durationSec: 0,
+      status: 'online',
       type: 'session',
-      label: 'Entrou no Multiplayer',
+      label: 'Sessão no Multiplayer',
+      playerName: u.name,
+      device: resolveDeviceModelName(u.lastDevice),
+      os: u.lastOs,
+      network: u.network || '',
       version: u.lastVersion,
       ota: u.lastOta,
       ip: u.lastIp,
+      city: (u.telemetry && u.telemetry.city) || 'Liberty City',
+      maxSpeed: 0,
+      messages: 0,
+      fps: (u.telemetry && u.telemetry.fps) || null,
       detail: u.name
     });
   }
@@ -925,6 +942,18 @@ const server = http.createServer(async (req, res) => {
   const pathname = urlObj.pathname;
 
   // 1. Health check e status publico (usado pelo Render e pelo site)
+  if (pathname === '/radar_lc.jpg' && req.method === 'GET') {
+    try {
+      const img = fs.readFileSync(RADAR_LC_IMG_FILE);
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+      res.end(img);
+    } catch (_) {
+      res.writeHead(404);
+      res.end('Not found');
+    }
+    return;
+  }
+
   if (pathname === '/' || pathname === '/api/status') {
     const counts = getOnlineCounts();
     sendJson(res, 200, {
@@ -1813,7 +1842,25 @@ const server = http.createServer(async (req, res) => {
       const u = store.users[id];
       if (!u) return sendJson(res, 404, { ok: false, error: 'Dispositivo não encontrado.' });
       const devCrashes = (store.crashReports || []).filter((c) => c && c.deviceId === id).slice(0, 20);
-      sendJson(res, 200, { ok: true, kind: 'game', device: Object.assign({}, u, { lastDevice: resolveDeviceModelName(u.lastDevice) }), history: u.accessHistory || [], crashes: devCrashes });
+      let livePlayer = null;
+      for (const p of players.values()) {
+        if (p.userKey === id) { livePlayer = p; break; }
+      }
+      const histCopy = (u.accessHistory || []).map((item) => {
+        if (livePlayer && item && item.id && item.id === livePlayer.sessionId) {
+          const liveDur = Math.max(0, Math.floor((Date.now() - (livePlayer.connectedAt || item.ts)) / 1000));
+          return Object.assign({}, item, {
+            status: 'online',
+            durationSec: liveDur,
+            maxSpeed: Math.max(item.maxSpeed || 0, livePlayer.sessionMaxSpeed || 0),
+            messages: Math.max(item.messages || 0, livePlayer.sessionMessages || 0),
+            city: (u.telemetry && u.telemetry.city) || item.city || 'Liberty City',
+            fps: (u.telemetry && u.telemetry.fps) || item.fps || null
+          });
+        }
+        return item;
+      });
+      sendJson(res, 200, { ok: true, kind: 'game', device: Object.assign({}, u, { lastDevice: resolveDeviceModelName(u.lastDevice) }), history: histCopy, crashes: devCrashes });
       return;
     }
 
@@ -2569,6 +2616,7 @@ wss.on('connection', (ws, req) => {
         if (Number.isFinite(msg.speed)) {
           player.speed = msg.speed;
           const kmh = Math.round(Math.abs(msg.speed) * 3.6);
+          if (kmh > (player.sessionMaxSpeed || 0)) player.sessionMaxSpeed = kmh;
           if (player.userKey && store.users[player.userKey] && kmh > (store.users[player.userKey].maxSpeed || 0)) {
             store.users[player.userKey].maxSpeed = kmh;
             markDirty();
@@ -2623,6 +2671,7 @@ wss.on('connection', (ws, req) => {
         const scope = msg.scope === 'local' ? 'local' : 'global';
         const ts = Date.now();
         store.totals.chatMessages += 1;
+        player.sessionMessages = (player.sessionMessages || 0) + 1;
         if (player.userKey && store.users[player.userKey]) {
           store.users[player.userKey].messagesSent = (store.users[player.userKey].messagesSent || 0) + 1;
         }
@@ -2667,16 +2716,47 @@ wss.on('connection', (ws, req) => {
 
   function cleanupPlayer() {
     if (!players.has(id)) return;
-    const durSec = Math.max(0, Math.floor((Date.now() - player.connectedAt) / 1000));
-    if (player.userKey && store.users[player.userKey]) {
-      store.users[player.userKey].totalPlaytimeSec = (store.users[player.userKey].totalPlaytimeSec || 0) + durSec;
-      store.users[player.userKey].lastSeen = Date.now();
-      markDirty();
-    } else if (!player.sessionCounted && durSec >= 3) {
+    const now = Date.now();
+    const durSec = Math.max(0, Math.floor((now - player.connectedAt) / 1000));
+    if (!player.sessionCounted && durSec >= 2) {
       upsertUserRecord(player, true);
-      if (store.users[player.userKey]) {
-        store.users[player.userKey].totalPlaytimeSec += durSec;
+    }
+    if (player.userKey && store.users[player.userKey]) {
+      const u = store.users[player.userKey];
+      u.totalPlaytimeSec = (u.totalPlaytimeSec || 0) + durSec;
+      u.lastSeen = now;
+      if (!Array.isArray(u.accessHistory)) u.accessHistory = [];
+      let sessEntry = player.sessionId ? u.accessHistory.find((h) => h && h.id === player.sessionId) : null;
+      if (!sessEntry) {
+        sessEntry = {
+          id: player.sessionId || ('sess_' + player.connectedAt),
+          ts: player.connectedAt || now,
+          type: 'session'
+        };
+        u.accessHistory.unshift(sessEntry);
+        if (u.accessHistory.length > 40) u.accessHistory.length = 40;
       }
+      const tel = u.telemetry || null;
+      sessEntry.endedAt = now;
+      sessEntry.durationSec = durSec;
+      sessEntry.status = player.minimized ? 'minimized' : 'ended';
+      sessEntry.label = player.minimized ? 'Sessão (Minimizou o jogo)' : 'Sessão encerrada';
+      sessEntry.playerName = player.name || u.name;
+      sessEntry.device = resolveDeviceModelName(u.lastDevice);
+      sessEntry.os = u.lastOs;
+      sessEntry.network = u.network || '';
+      sessEntry.version = u.lastVersion;
+      sessEntry.ota = u.lastOta;
+      sessEntry.ip = u.lastIp;
+      sessEntry.city = (tel && tel.city) || sessEntry.city || 'Liberty City';
+      sessEntry.maxSpeed = Math.max(sessEntry.maxSpeed || 0, player.sessionMaxSpeed || 0);
+      sessEntry.messages = Math.max(sessEntry.messages || 0, player.sessionMessages || 0);
+      sessEntry.fps = (tel && tel.fps) || sessEntry.fps || null;
+      sessEntry.money = tel ? ((tel.cash || 0) + (tel.bank || 0)) : null;
+      sessEntry.hp = tel ? tel.hp : null;
+      sessEntry.level = tel ? tel.level : null;
+      sessEntry.detail = `${sessEntry.city} • ${sessEntry.device || 'Android'}`;
+      saveStoreNow();
     }
     if (player.minimized && player.userKey) {
       backgroundPlayers.set(player.userKey, Object.assign(adminPlayer(player), { minimizedAt: Date.now() }));
