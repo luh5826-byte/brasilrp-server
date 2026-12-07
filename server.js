@@ -2877,12 +2877,15 @@ wss.on('connection', (ws, req) => {
         const nextX = Number.isFinite(msg.x) ? Math.max(-6500, Math.min(6500, msg.x)) : player.x;
         const nextY = Number.isFinite(msg.y) ? Math.max(-60, Math.min(1150, msg.y)) : player.y;
         const nextZ = Number.isFinite(msg.z) ? Math.max(-6500, Math.min(6500, msg.z)) : player.z;
-        const inCarNow = !!msg.inCar;
+        const inCarNow = !!msg.inCar || !!msg.aboardShuttle;
         const carT = typeof msg.carType === 'string' ? msg.carType.slice(0, 40) : (player.carType || '');
-        const maxPhysicalSpeedMps = inCarNow ? (carT === 'helicopter' ? 140 : 120) : 24;
+        const isAirplaneNow = !!msg.aboardShuttle || carT === 'airplane';
+        const maxPhysicalSpeedMps = isAirplaneNow ? 220 : (inCarNow ? (carT === 'helicopter' ? 140 : 120) : 24);
 
-        // Validação de Speed Hack (sustentado por 5+ pacotes seguidos para ignorar teleporte legítimo de aeroporto/cidade)
-        if (player._lastStateMs && (nowPacket - player._lastStateMs) >= 40 && (nowPacket - player._lastStateMs) <= 2000) {
+        // Validação de Speed Hack (ignora voo comercial/ponte aérea LC <-> LS e teleporte de troca de cidade)
+        if (isAirplaneNow) {
+          player._speedWarnCount = 0;
+        } else if (player._lastStateMs && (nowPacket - player._lastStateMs) >= 40 && (nowPacket - player._lastStateMs) <= 2000) {
           const dtSec = (nowPacket - player._lastStateMs) / 1000;
           const horizDist = Math.hypot(nextX - (player.x || 0), nextZ - (player.z || 0));
           const realSpeed = horizDist / dtSec;
