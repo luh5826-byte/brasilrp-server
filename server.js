@@ -968,6 +968,15 @@ function buildAdminDashboardData() {
   const effectiveDownloads = Math.max(store.totals.downloadClicks || 0, ghDl);
   const registeredUsersCount = Object.values(store.users).filter((u) => u && u.registered).length;
 
+  // Agrega dispositivos reais de todos os jogadores registrados + visitantes web (evita "Nenhum dado ainda." no card Dispositivos!)
+  const mergedDevices = Object.assign({}, store.devices || {});
+  for (const u of Object.values(store.users || {})) {
+    if (!u) continue;
+    const rawDev = resolveDeviceModelName(u.lastDevice || '') || u.lastOs || 'Android';
+    const label = (rawDev && rawDev !== '-' && rawDev !== 'Desconhecido') ? rawDev : (u.lastOs || 'Android');
+    mergedDevices[label] = (mergedDevices[label] || 0) + 1;
+  }
+
   return {
     server: {
       name: 'Brasil RP Server',
@@ -1006,7 +1015,7 @@ function buildAdminDashboardData() {
     hourlySeries,
     dailySeries,
     referrers: store.referrers,
-    devices: store.devices,
+    devices: mergedDevices,
     recentChats: store.recentChats.slice(0, 60),
     recentEvents: store.recentEvents.slice(0, 80),
     crashReports: (store.crashReports || []).slice(0, 100),
@@ -1068,7 +1077,7 @@ const server = http.createServer(async (req, res) => {
       peakOnline: store.totals.peakOnline,
       totalUsers: Object.keys(store.users).length,
       totalPageViews: store.totals.pageViews,
-      totalDownloads: store.totals.downloadClicks,
+      totalDownloads: Math.max(store.totals.downloadClicks || 0, _ghDownloadsCache.count || 0),
       uptimeSec: Math.floor(process.uptime()),
       maintenance: !!(store.maintenance && store.maintenance.enabled),
       maintenanceMessage: (store.maintenance && store.maintenance.message) || ''
