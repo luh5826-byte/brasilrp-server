@@ -30,6 +30,44 @@ const REC_ONLINE_TTL_MS = 75 * 1000;
 const misideOnline = new Map();
 const MISIDE_ONLINE_TTL_MS = 90 * 1000;
 let nextId = 1;
+let _ghDownloadsCache = { count: 0, fetchedAt: 0, fetching: false };
+
+function refreshGithubDownloads() {
+  const now = Date.now();
+  if (_ghDownloadsCache.fetching || (now - _ghDownloadsCache.fetchedAt) < 10 * 60 * 1000) return;
+  _ghDownloadsCache.fetching = true;
+  try {
+    const req = https.get({
+      hostname: 'api.github.com',
+      path: '/repos/luh5826-byte/brasilrp-updates/releases?per_page=30',
+      headers: { 'User-Agent': 'BrasilRP-Server/1.0', 'Accept': 'application/vnd.github+json' }
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => {
+        _ghDownloadsCache.fetching = false;
+        _ghDownloadsCache.fetchedAt = Date.now();
+        try {
+          const list = JSON.parse(data);
+          if (Array.isArray(list)) {
+            let total = 0;
+            for (const rel of list) {
+              for (const asset of (rel.assets || [])) {
+                if (/\.apk$/i.test(asset.name || '')) total += (asset.download_count || 0);
+              }
+            }
+            if (total > 0) _ghDownloadsCache.count = total;
+          }
+        } catch (_) {}
+      });
+    });
+    req.on('error', () => { _ghDownloadsCache.fetching = false; });
+    req.setTimeout(5000, () => { try { req.destroy(); } catch (_) {} _ghDownloadsCache.fetching = false; });
+  } catch (_) {
+    _ghDownloadsCache.fetching = false;
+  }
+}
+refreshGithubDownloads();
 
 function createDefaultMisideStore() {
   return {
@@ -925,6 +963,11 @@ function buildAdminDashboardData() {
 
   const mem = process.memoryUsage();
 
+  refreshGithubDownloads();
+  const ghDl = _ghDownloadsCache.count || 0;
+  const effectiveDownloads = Math.max(store.totals.downloadClicks || 0, ghDl);
+  const registeredUsersCount = Object.values(store.users).filter((u) => u && u.registered).length;
+
   return {
     server: {
       name: 'Brasil RP Server',
@@ -941,9 +984,12 @@ function buildAdminDashboardData() {
       peakOnline: store.totals.peakOnline,
       peakOnlineAt: store.totals.peakOnlineAt,
       totalUsers: Object.keys(store.users).length,
+      registeredUsers: registeredUsersCount,
       totalPageViews: store.totals.pageViews,
       totalUniqueVisitors: Object.keys(store.uniqueVisitors).length,
-      totalDownloads: store.totals.downloadClicks,
+      totalDownloads: effectiveDownloads,
+      webDownloadClicks: store.totals.downloadClicks || 0,
+      githubDownloads: ghDl,
       totalShares: store.totals.shareClicks,
       totalGameSessions: store.totals.gameSessions,
       totalChatMessages: store.totals.chatMessages,
@@ -1361,6 +1407,117 @@ const server = http.createServer(async (req, res) => {
     const deviceId = String(parsed.searchParams.get('deviceId') || '').trim().slice(0, 64);
     const dev = (deviceId && store.devicesMap) ? store.devicesMap[deviceId] : null;
     sendJson(res, 200, { ok: true, checkpoint: (dev && dev.checkpoint) || null });
+    return;
+  }
+
+  // 1B. Registro permanente de Nick + ID (#BRP-XXXXXX) vinculado ao dispositivo + telemetria total
+  if (pathname === '/api/player/profile' && req.method === 'GET') {
+    const deviceId = String(parsed.searchParams.get('deviceId') || '').trim().slice(0, 64);
+    const u = deviceId ? store.users[deviceId] : null;
+    if (u && u.registered && u.name) {
+      sendJson(res, 200, {
+        ok: true,
+        registered: true,
+        playerId: u.key,
+        nick: u.name,
+        fullTag: `${u.name} #${u.key}`,
+        registeredAt: u.registeredAt || u.firstSeen || null
+      });
+    } else {
+      sendJson(res, 200, { ok: true, registered: false, playerId: deviceId || null });
+    }
+    return;
+  }
+
+  if (pathname === '/api/player/register' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const ip = getClientIp(req);
+    const uaInfo = parseUserAgent(body.userAgent || req.headers['user-agent'] || '');
+    const deviceId = String(body.deviceId || '').trim().slice(0, 64);
+    const rawNick = String(body.nick || body.playerName || '').replace(/[^\p{L}\p{N}_ .-]/gu, '').trim().slice(0, 18);
+    if (!deviceId || rawNick.length < 2) {
+      sendJson(res, 400, { ok: false, error: 'deviceId e nick (min 2 caracteres) obrigatorios' });
+      return;
+    }
+    const now = Date.now();
+    let u = store.users[deviceId];
+    if (!u) {
+      u = {
+        key: deviceId,
+        name: rawNick,
+        namesHistory: [rawNick],
+        registered: true,
+        registeredAt: now,
+        firstSeen: now,
+        lastSeen: now,
+        sessions: 1,
+        totalPlaytimeSec: 0,
+        lastDevice: body.device || uaInfo.device || 'Android',
+        lastOs: body.os || uaInfo.os || 'Android',
+        lastVersion: String(body.appVersion || '-').slice(0, 24),
+        lastOta: String(body.otaVersion || '-').slice(0, 16),
+        lastIp: ip,
+        gpu: String(body.gpu || '').slice(0, 96),
+        ramGb: body.ramGb || null,
+        cpuCores: body.cpuCores || null,
+        screen: String(body.screen || '').slice(0, 32),
+        messagesSent: 0,
+        maxSpeed: 0,
+        accessHistory: []
+      };
+      store.users[deviceId] = u;
+      store.totals.gameSessions = (store.totals.gameSessions || 0) + 1;
+    } else {
+      // Se já registrado antes, preserva ou atualiza nick se veio explícito
+      if (rawNick && (!u.registered || body.forceNick)) {
+        u.name = rawNick;
+        if (!Array.isArray(u.namesHistory)) u.namesHistory = [];
+        if (!u.namesHistory.includes(rawNick)) u.namesHistory.unshift(rawNick);
+      }
+      u.registered = true;
+      if (!u.registeredAt) u.registeredAt = now;
+      u.lastSeen = now;
+      u.lastIp = ip;
+      if (body.device || uaInfo.device) u.lastDevice = body.device || uaInfo.device;
+      if (body.os || uaInfo.os) u.lastOs = body.os || uaInfo.os;
+      if (body.appVersion) u.lastVersion = String(body.appVersion).slice(0, 24);
+      if (body.otaVersion) u.lastOta = String(body.otaVersion).slice(0, 16);
+      if (body.gpu) u.gpu = String(body.gpu).slice(0, 96);
+      if (body.ramGb) u.ramGb = body.ramGb;
+      if (body.cpuCores) u.cpuCores = body.cpuCores;
+      if (body.screen) u.screen = String(body.screen).slice(0, 32);
+      if (body.isNewSession) u.sessions = (u.sessions || 0) + 1;
+    }
+    if (body.telemetry && typeof body.telemetry === 'object') {
+      u.telemetry = Object.assign({}, u.telemetry || {}, body.telemetry);
+    }
+    if (!Array.isArray(u.accessHistory)) u.accessHistory = [];
+    if (body.isNewSession || u.accessHistory.length === 0) {
+      u.accessHistory.unshift({
+        ts: now,
+        ip,
+        device: u.lastDevice,
+        os: u.lastOs,
+        version: u.lastVersion,
+        ota: u.lastOta
+      });
+      if (u.accessHistory.length > 40) u.accessHistory.length = 40;
+    }
+    // Atualiza também jogador conectado via WebSocket com o mesmo deviceId
+    for (const p of players.values()) {
+      if (p.userKey === deviceId || p.deviceId === deviceId) {
+        p.name = u.name;
+      }
+    }
+    storeDirty = true;
+    sendJson(res, 200, {
+      ok: true,
+      registered: true,
+      playerId: u.key,
+      nick: u.name,
+      fullTag: `${u.name} #${u.key}`,
+      registeredAt: u.registeredAt
+    });
     return;
   }
 

@@ -1523,8 +1523,8 @@
         <div class="item-card">
           <div class="item-top">
             <div>
-              <div class="item-name">${esc(u.name)} <span style="font-size:11px;color:var(--muted)">(${esc(u.key)})</span></div>
-              <div class="item-meta">📱 ${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')} (OTA ${esc(u.lastOta || '-')})</div>
+              <div class="item-name">${esc(u.name)} <span style="font-size:11px;color:var(--cyan);font-weight:800">#${esc(u.key)}</span> ${u.registered ? '<span class="pill pill-green" style="font-size:10px;padding:1px 6px;margin-left:4px;">✔ Registrado</span>' : ''}</div>
+              <div class="item-meta">📱 ${esc(u.lastDevice || '-')} • ${esc(u.lastOs || '-')} • v${esc(u.lastVersion || '-')} (OTA ${esc(u.lastOta || '-')})${u.screen ? ' • ' + esc(u.screen) : ''}${u.ramGb ? ' • ' + esc(u.ramGb) + 'GB RAM' : ''}</div>
             </div>
             <span class="pill pill-purple">${u.sessions || 0} sessões</span>
           </div>
@@ -1713,11 +1713,12 @@
         $('kOnlineSub').textContent = `Pico: ${s.peakOnline || 0} (hoje ${s.todayPeakOnline || 0})`;
         $('kViews').textContent = s.totalPageViews || 0;
         $('kViewsSub').textContent = `Hoje: ${s.todayPageViews || 0} • Únicos: ${s.totalUniqueVisitors || 0}`;
-        $('kDownloads').textContent = s.totalDownloads || 0;
+        $('kDownloads').textContent = (s.totalDownloads || 0).toLocaleString('pt-BR');
         const conv = s.totalPageViews ? Math.round(((s.totalDownloads || 0) / s.totalPageViews) * 100) : 0;
-        $('kDownloadsSub').textContent = `Hoje: ${s.todayDownloads || 0} • Conv: ${conv}%`;
-        $('kUsers').textContent = totalUsers;
-        $('kUsersSub').textContent = `Sessões: ${s.totalGameSessions || 0}`;
+        const ghTxt = s.githubDownloads ? ` • GH: ${s.githubDownloads}` : '';
+        $('kDownloadsSub').textContent = `Hoje: ${s.todayDownloads || 0}${ghTxt} • Conv: ${conv}%`;
+        $('kUsers').textContent = (totalUsers || 0).toLocaleString('pt-BR');
+        $('kUsersSub').textContent = `Reg: ${s.registeredUsers || 0} • Sessões: ${s.totalGameSessions || 0}`;
         $('kChats').textContent = s.totalChatMessages || 0;
         $('kSharesSub').textContent = `Shares: ${s.totalShares || 0}`;
         $('kUptime').textContent = fmtDur(srv.uptimeSec);
