@@ -1532,6 +1532,7 @@
           <div class="item-meta">⏱ ${fmtDur(u.totalPlaytimeSec)} • 🏎️ ${u.maxSpeed || 0} km/h • 💬 ${u.messagesSent || 0} • Último: ${fmtTime(u.lastSeen)}</div>
           <div class="item-actions">
             <button class="btn btn-sm btn-primary" onclick="openDeviceHistory('game','${esc(u.key)}')">📜 Telemetria &amp; Acessos (${histCount || u.sessions || 1})</button>
+            <button class="btn btn-sm" style="background:rgba(0,240,255,0.14);border:1px solid rgba(0,240,255,0.4);color:#67e8f9" onclick="renameUserNick('${esc(u.key)}','${esc(u.name)}')">✏️ Nick</button>
             <button class="btn btn-sm btn-green" onclick="selectBonusTarget('${esc(u.key)}')">🎁 Bônus</button>
             <button class="btn btn-sm btn-danger" onclick="banOnlinePlayer('','${esc(u.key)}','${esc(u.name)}')">🚫 Ban</button>
           </div>
@@ -1548,6 +1549,27 @@
       toyota_gr_supra_gt300: 'Supra GT300',
       car_pm: 'Viatura PM',
       helicopter: 'Helicóptero'
+    };
+
+    window.renameUserNick = async function(userKey, currentName) {
+      const next = prompt(`Novo nick para ${currentName} (#${userKey}):`, currentName || '');
+      if (next === null) return;
+      const clean = next.trim();
+      if (clean.length < 2) { alert('Digite pelo menos 2 caracteres.'); return; }
+      try {
+        const res = await api('/api/admin/rename-user', {
+          method: 'POST',
+          body: JSON.stringify({ userKey, newNick: clean })
+        });
+        if (res && res.ok) {
+          alert(`✅ Nick alterado para ${res.newNick} (#${userKey})`);
+          loadStats();
+        } else {
+          alert('Erro: ' + ((res && res.error) || 'falha ao renomear'));
+        }
+      } catch (e) {
+        alert('Erro ao renomear: ' + e.message);
+      }
     };
 
     // Modal de Histórico Individual + Telemetria Total por Dispositivo

@@ -2673,6 +2673,33 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/admin/rename-user' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const userKey = String(body.userKey || body.deviceId || '').trim().slice(0, 64);
+      const newNick = String(body.newNick || '').replace(/[^\p{L}\p{N}_ .-]/gu, '').trim().slice(0, 18);
+      if (!userKey || newNick.length < 2) {
+        return sendJson(res, 400, { ok: false, error: 'userKey e newNick (min 2 caracteres) obrigatórios.' });
+      }
+      const u = store.users[userKey];
+      if (!u) return sendJson(res, 404, { ok: false, error: 'Usuário não encontrado.' });
+      const oldNick = u.name || 'Jogador';
+      u.name = newNick;
+      u.registered = true;
+      u.nickUpdatedByAdminAt = Date.now();
+      if (!Array.isArray(u.namesHistory)) u.namesHistory = [];
+      if (!u.namesHistory.includes(newNick)) u.namesHistory.unshift(newNick);
+      for (const p of players.values()) {
+        if (p.userKey === userKey || p.deviceId === userKey) {
+          p.name = newNick;
+          safeSend(p.ws, { type: 'admin_rename', nick: newNick });
+        }
+      }
+      storeDirty = true;
+      logEvent('admin', 'Nick alterado', `${oldNick} -> ${newNick} (#${userKey})`, getClientIp(req));
+      sendJson(res, 200, { ok: true, userKey, oldNick, newNick });
+      return;
+    }
+
     if (pathname === '/api/admin/export' && req.method === 'GET') {
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
