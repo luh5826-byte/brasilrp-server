@@ -16,6 +16,7 @@ const ADMIN_HTML_FILE = path.join(__dirname, 'admin.html');
 const RADAR_LC_IMG_FILE = path.join(__dirname, 'radar_lc.jpg');
 const REC_ADMIN_HTML_FILE = path.join(__dirname, 'rec_admin.html');
 const MISIDE_ADMIN_HTML_FILE = path.join(__dirname, 'miside_admin.html');
+const RODOCAM_ADMIN_HTML_FILE = path.join(__dirname, 'rodocam_admin.html');
 
 // Sessoes de admin em memoria: token -> expiresAt
 const adminSessions = new Map();
@@ -29,6 +30,9 @@ const REC_ONLINE_TTL_MS = 75 * 1000;
 // Jogadores online no jogo MiSide PT-BR/ES (via heartbeat HTTP): deviceId -> misidePlayerObj
 const misideOnline = new Map();
 const MISIDE_ONLINE_TTL_MS = 90 * 1000;
+// Motoristas online no app RodoCam (via telemetria HTTP): clientKey -> rodocamClientObj
+const rodocamOnline = new Map();
+const RODOCAM_ONLINE_TTL_MS = 5 * 60 * 1000;
 let nextId = 1;
 let _ghDownloadsCache = { count: 0, fetchedAt: 0, fetching: false };
 
@@ -119,6 +123,27 @@ function createDefaultRecStore() {
   };
 }
 
+function createDefaultRodocamStore() {
+  return {
+    totals: {
+      opens: 0,
+      otaChecks: 0,
+      peakOnline: 0,
+      peakOnlineAt: null
+    },
+    users: {},
+    recentEvents: [],
+    otaConfig: {
+      versionCode: 8,
+      versionName: '1.0.7',
+      mandatory: false,
+      changelog: 'Pré-visualização de rotas alternativas com tempo estimado e chegada, alertas funcionais com aviso de proximidade e compatibilidade do caminhão, sistema completo de voz (trajeto, tempo, alertas e modos de voz) e OTA integrado ao painel online.',
+      apkUrl: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/rodocam-v1.0.7/RodoCam-v1.0.7-arm64.apk',
+      sha256: ''
+    }
+  };
+}
+
 // Estado persistente de analytics e usuarios
 function createDefaultStore() {
   return {
@@ -150,7 +175,8 @@ function createDefaultStore() {
     bans: [],           // [{ id, target, name, reason, ts }]
     maintenance: { enabled: false, message: 'Servidor em manutenção rápida. Voltamos em instantes!' },
     rec: createDefaultRecStore(),
-    miside: createDefaultMisideStore()
+    miside: createDefaultMisideStore(),
+    rodocam: createDefaultRodocamStore()
   };
 }
 
@@ -181,6 +207,9 @@ function loadStore() {
       if (!store.miside.accounts || typeof store.miside.accounts !== 'object') store.miside.accounts = {};
       if (!store.miside.cloudSaves || typeof store.miside.cloudSaves !== 'object') store.miside.cloudSaves = {};
       if (!Array.isArray(store.miside.commands)) store.miside.commands = [];
+      store.rodocam = Object.assign(createDefaultRodocamStore(), parsed.rodocam || {});
+      store.rodocam.totals = Object.assign(createDefaultRodocamStore().totals, (parsed.rodocam && parsed.rodocam.totals) || {});
+      store.rodocam.otaConfig = Object.assign(createDefaultRodocamStore().otaConfig, (parsed.rodocam && parsed.rodocam.otaConfig) || {});
       console.log('[BrasilRP Server] Estatisticas carregadas de', STATS_FILE);
     }
   } catch (err) {
@@ -310,6 +339,9 @@ function mergeParsedIntoStore(parsed) {
   if (!store.miside.accounts || typeof store.miside.accounts !== 'object') store.miside.accounts = {};
   if (!store.miside.cloudSaves || typeof store.miside.cloudSaves !== 'object') store.miside.cloudSaves = {};
   if (!Array.isArray(store.miside.commands)) store.miside.commands = [];
+  store.rodocam = Object.assign(createDefaultRodocamStore(), parsed.rodocam || {});
+  store.rodocam.totals = Object.assign(createDefaultRodocamStore().totals, (parsed.rodocam && parsed.rodocam.totals) || {});
+  store.rodocam.otaConfig = Object.assign(createDefaultRodocamStore().otaConfig, (parsed.rodocam && parsed.rodocam.otaConfig) || {});
 }
 
 async function restoreFromGithub() {
@@ -2166,6 +2198,82 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 2G. Manifesto OTA dinamico do RodoCam (/api/rodocam/manifest)
+  if (pathname === '/api/rodocam/manifest' && req.method === 'GET') {
+    if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+    const rc = store.rodocam;
+    rc.totals.otaChecks = (rc.totals.otaChecks || 0) + 1;
+    const cfg = Object.assign({}, createDefaultRodocamStore().otaConfig, rc.otaConfig || {});
+    sendJson(res, 200, {
+      app: 'rodocam',
+      versionCode: cfg.versionCode,
+      versionName: cfg.versionName,
+      mandatory: !!cfg.mandatory,
+      changelog: cfg.changelog,
+      apkUrl: cfg.apkUrl,
+      sha256: cfg.sha256 || ''
+    });
+    return;
+  }
+
+  // 2H. Telemetria leve do RodoCam (/api/rodocam/telemetry)
+  if (pathname === '/api/rodocam/telemetry' && req.method === 'POST') {
+    if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+    const rc = store.rodocam;
+    const body = await readJsonBody(req);
+    const ip = getClientIp(req);
+    const key = crypto.createHash('sha1').update(`${ip}|${body.platform || 'android'}`).digest('hex').slice(0, 12);
+    const now = Date.now();
+    rc.totals.opens = (rc.totals.opens || 0) + 1;
+    const u = rc.users[key] || {
+      id: key,
+      firstSeen: now,
+      lastSeen: now,
+      opens: 0,
+      versionCode: 0,
+      versionName: '-',
+      platform: 'android',
+      reportsCount: 0
+    };
+    u.lastSeen = now;
+    u.opens = (u.opens || 0) + 1;
+    u.versionCode = parseInt(body.versionCode || u.versionCode, 10) || u.versionCode;
+    u.versionName = String(body.versionName || u.versionName).slice(0, 32);
+    u.platform = String(body.platform || u.platform).slice(0, 24);
+    if (body.reportsCount !== undefined) u.reportsCount = parseInt(body.reportsCount, 10) || 0;
+    rc.users[key] = u;
+    rodocamOnline.set(key, { ...u, lastPingAt: now });
+    for (const [k, v] of rodocamOnline.entries()) {
+      if (now - v.lastPingAt > RODOCAM_ONLINE_TTL_MS) rodocamOnline.delete(k);
+    }
+    if (rodocamOnline.size > (rc.totals.peakOnline || 0)) {
+      rc.totals.peakOnline = rodocamOnline.size;
+      rc.totals.peakOnlineAt = now;
+    }
+    if (!Array.isArray(rc.recentEvents)) rc.recentEvents = [];
+    rc.recentEvents.unshift({
+      ts: now,
+      type: String(body.event || 'open').slice(0, 24),
+      detail: `v${u.versionName} (build ${u.versionCode}) • ${u.reportsCount} alertas`
+    });
+    if (rc.recentEvents.length > 120) rc.recentEvents.length = 120;
+    storeDirty = true;
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  // 2I. Painel Web Admin dedicado do RodoCam (/rodocam-admin ou /rodocam)
+  if (pathname === '/rodocam-admin' || pathname === '/rodocam-admin/' || pathname === '/rodocam' || pathname === '/painel-rodocam') {
+    try {
+      const html = fs.readFileSync(RODOCAM_ADMIN_HTML_FILE, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
+    } catch (err) {
+      sendJson(res, 500, { error: 'rodocam_admin.html nao encontrado' });
+    }
+    return;
+  }
+
   // 3. Painel Web Admin (/admin ou /dashboard)
   if (pathname === '/admin' || pathname === '/admin/' || pathname === '/dashboard') {
     try {
@@ -2552,6 +2660,88 @@ const server = http.createServer(async (req, res) => {
       misideOnline.clear();
       saveStoreNow();
       sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Admin RodoCam: estatisticas + configuracao OTA
+    if (pathname === '/api/admin/rodocam/stats' && req.method === 'GET') {
+      if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+      const rc = store.rodocam;
+      const now = Date.now();
+      for (const [k, v] of rodocamOnline.entries()) {
+        if (now - v.lastPingAt > RODOCAM_ONLINE_TTL_MS) rodocamOnline.delete(k);
+      }
+      const onlineList = Array.from(rodocamOnline.values()).sort((a, b) => b.lastPingAt - a.lastPingAt);
+      const usersList = Object.values(rc.users || {}).sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)).slice(0, 100);
+      sendJson(res, 200, {
+        totals: rc.totals,
+        onlineCount: onlineList.length,
+        totalUsers: Object.keys(rc.users || {}).length,
+        online: onlineList,
+        users: usersList,
+        recentEvents: (rc.recentEvents || []).slice(0, 60),
+        otaConfig: Object.assign({}, createDefaultRodocamStore().otaConfig, rc.otaConfig || {})
+      });
+      return;
+    }
+
+    if (pathname === '/api/admin/rodocam/ota' && req.method === 'POST') {
+      if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+      const body = await readJsonBody(req);
+      const cur = Object.assign({}, createDefaultRodocamStore().otaConfig, store.rodocam.otaConfig || {});
+      cur.versionCode = parseInt(body.versionCode || cur.versionCode, 10) || cur.versionCode;
+      cur.versionName = String(body.versionName !== undefined ? body.versionName : cur.versionName).trim().slice(0, 48);
+      cur.apkUrl = String(body.apkUrl !== undefined ? body.apkUrl : cur.apkUrl).trim().slice(0, 512);
+      cur.sha256 = String(body.sha256 !== undefined ? body.sha256 : cur.sha256).trim().slice(0, 128);
+      cur.changelog = String(body.changelog !== undefined ? body.changelog : cur.changelog).trim().slice(0, 600);
+      cur.mandatory = !!body.mandatory;
+      store.rodocam.otaConfig = cur;
+      if (!Array.isArray(store.rodocam.recentEvents)) store.rodocam.recentEvents = [];
+      store.rodocam.recentEvents.unshift({
+        ts: Date.now(),
+        type: 'OTA Config',
+        detail: `APK v${cur.versionName} (build ${cur.versionCode})${cur.mandatory ? ' [OBRIGATORIO]' : ''} atualizado pelo painel`
+      });
+      saveStoreNow();
+      sendJson(res, 200, { ok: true, otaConfig: cur });
+      return;
+    }
+
+    if (pathname === '/api/admin/rodocam/sync-github' && req.method === 'POST') {
+      if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+      try {
+        const fetched = await new Promise((resolve, reject) => {
+          https.get(
+            'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/rodocam_version.json?t=' + Date.now(),
+            { headers: { 'User-Agent': 'BrasilRP-Server/1.0' } },
+            (r) => {
+              let d = '';
+              r.on('data', (c) => (d += c));
+              r.on('end', () => {
+                if (r.statusCode !== 200) return reject(new Error('HTTP ' + r.statusCode));
+                try { resolve(JSON.parse(d)); } catch (e) { reject(e); }
+              });
+            }
+          ).on('error', reject);
+        });
+        const cur = Object.assign({}, createDefaultRodocamStore().otaConfig, store.rodocam.otaConfig || {});
+        if (fetched.versionCode) cur.versionCode = parseInt(fetched.versionCode, 10) || cur.versionCode;
+        if (fetched.versionName) cur.versionName = String(fetched.versionName);
+        if (fetched.apkUrl) cur.apkUrl = String(fetched.apkUrl);
+        if (fetched.sha256 !== undefined) cur.sha256 = String(fetched.sha256 || '');
+        if (fetched.changelog) cur.changelog = String(fetched.changelog);
+        cur.mandatory = !!fetched.mandatory;
+        store.rodocam.otaConfig = cur;
+        store.rodocam.recentEvents.unshift({
+          ts: Date.now(),
+          type: 'OTA Sync',
+          detail: `Sincronizado com brasilrp-updates: v${cur.versionName} (build ${cur.versionCode})`
+        });
+        saveStoreNow();
+        sendJson(res, 200, { ok: true, otaConfig: cur });
+      } catch (err) {
+        sendJson(res, 502, { error: 'Falha ao ler rodocam_version.json do GitHub: ' + err.message });
+      }
       return;
     }
 
