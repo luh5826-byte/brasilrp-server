@@ -33,6 +33,10 @@ const MISIDE_ONLINE_TTL_MS = 90 * 1000;
 // Motoristas online no app RodoCam (via telemetria HTTP): clientKey -> rodocamClientObj
 const rodocamOnline = new Map();
 const RODOCAM_ONLINE_TTL_MS = 5 * 60 * 1000;
+// Rate-limit anti-spam de alertas RodoCam por IP e cache de POIs (6h)
+const rodocamReportRateLimit = new Map();
+const rodocamPoiCache = new Map();
+const RODOCAM_POI_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 let nextId = 1;
 let _ghDownloadsCache = { count: 0, fetchedAt: 0, fetching: false };
 
@@ -2289,6 +2293,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/rodocam/reports' && req.method === 'POST') {
+    const ip = getClientIp(req);
+    const nowTs = Date.now();
+    const lastPost = rodocamReportRateLimit.get(ip) || 0;
+    if (nowTs - lastPost < 15000) {
+      sendJson(res, 429, { error: 'Aguarde alguns segundos antes de enviar outro alerta.' });
+      return;
+    }
+    rodocamReportRateLimit.set(ip, nowTs);
     if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
     if (!Array.isArray(store.rodocam.reports)) store.rodocam.reports = [];
     const body = await readJsonBody(req);
@@ -2348,6 +2360,54 @@ const server = http.createServer(async (req, res) => {
       saveStoreNow();
     }
     sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  // 2I-bis. Cache de POIs rodoviarios (radares/balancas/postos) com TTL de 6h por quadrante
+  if (pathname === '/api/rodocam/pois' && req.method === 'GET') {
+    const bbox = (parsedUrl.searchParams.get('bbox') || '').trim();
+    if (!bbox || bbox.split(',').length !== 4) {
+      sendJson(res, 400, { error: 'bbox invalido' });
+      return;
+    }
+    const cached = rodocamPoiCache.get(bbox);
+    if (cached && (Date.now() - cached.ts) < RODOCAM_POI_CACHE_TTL_MS) {
+      sendJson(res, 200, { cached: true, elements: cached.elements });
+      return;
+    }
+    const query = `[out:json][timeout:10];(node["highway"="speed_camera"](${bbox});node["amenity"="weighbridge"](${bbox});node["highway"="rest_area"](${bbox});node["amenity"="fuel"]["hgv"!="no"](${bbox});node["shop"="tyres"](${bbox}););out body 80;`;
+    try {
+      const elements = await new Promise((resolve, reject) => {
+        const postData = 'data=' + encodeURIComponent(query);
+        const r = https.request({
+          hostname: 'maps.mail.ru',
+          path: '/osm/tools/overpass/api/interpreter',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Content-Length': Buffer.byteLength(postData),
+            'User-Agent': 'RodoCam-Server/1.0'
+          }
+        }, (resp) => {
+          let raw = '';
+          resp.on('data', (c) => (raw += c));
+          resp.on('end', () => {
+            try {
+              const parsed = JSON.parse(raw);
+              resolve(parsed.elements || []);
+            } catch (e) { reject(e); }
+          });
+        });
+        r.on('error', reject);
+        r.write(postData);
+        r.end();
+      });
+      if (rodocamPoiCache.size > 300) rodocamPoiCache.clear();
+      rodocamPoiCache.set(bbox, { ts: Date.now(), elements });
+      sendJson(res, 200, { cached: false, elements });
+    } catch (err) {
+      sendJson(res, 502, { error: 'Falha ao consultar POIs', elements: [] });
+    }
     return;
   }
 
