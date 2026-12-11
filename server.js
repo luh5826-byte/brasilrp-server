@@ -133,6 +133,7 @@ function createDefaultRodocamStore() {
     },
     users: {},
     recentEvents: [],
+    reports: [],
     otaConfig: {
       versionCode: 8,
       versionName: '1.0.7',
@@ -2262,7 +2263,95 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 2I. Painel Web Admin dedicado do RodoCam (/rodocam-admin ou /rodocam)
+  // 2I. Alertas comunitarios sincronizados do RodoCam (/api/rodocam/reports)
+  if (pathname === '/api/rodocam/reports' && req.method === 'GET') {
+    if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+    if (!Array.isArray(store.rodocam.reports)) store.rodocam.reports = [];
+    const lat = parseFloat(parsedUrl.searchParams.get('lat') || '');
+    const lng = parseFloat(parsedUrl.searchParams.get('lng') || '');
+    const radiusKm = parseFloat(parsedUrl.searchParams.get('radiusKm') || '150');
+    const now = Date.now();
+    // Expira alertas temporarios (policia/acidente/obra) apos 12h; fisicos (viaduto/peso) duram 30 dias
+    store.rodocam.reports = store.rodocam.reports.filter((r) => {
+      const ttl = r.isPhysical ? 30 * 24 * 3600 * 1000 : 12 * 3600 * 1000;
+      return (now - (r.createdAt || now)) < ttl;
+    });
+    let list = store.rodocam.reports;
+    if (!isNaN(lat) && !isNaN(lng) && !isNaN(radiusKm)) {
+      list = list.filter((r) => {
+        const dLat = (r.lat - lat) * 111.32;
+        const dLng = (r.lng - lng) * 111.32 * Math.cos(lat * Math.PI / 180);
+        return Math.sqrt(dLat * dLat + dLng * dLng) <= radiusKm;
+      });
+    }
+    sendJson(res, 200, { reports: list.slice(0, 200) });
+    return;
+  }
+
+  if (pathname === '/api/rodocam/reports' && req.method === 'POST') {
+    if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+    if (!Array.isArray(store.rodocam.reports)) store.rodocam.reports = [];
+    const body = await readJsonBody(req);
+    const lat = parseFloat(body.lat);
+    const lng = parseFloat(body.lng);
+    if (isNaN(lat) || isNaN(lng)) {
+      sendJson(res, 400, { error: 'lat/lng invalidos' });
+      return;
+    }
+    const type = String(body.type || 'pothole').slice(0, 32);
+    const physicalTypes = ['low_bridge', 'narrow_street', 'no_trucks', 'wrong_way', 'weight_limit'];
+    const isPhysical = physicalTypes.includes(type);
+    const report = {
+      id: 'rc-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
+      type,
+      lat,
+      lng,
+      isPhysical,
+      status: isPhysical ? 'confirmed_blocking' : 'active_warning',
+      confidenceScore: 2.0,
+      distinctConfirmations: 1,
+      measuredValue: body.measuredValue !== undefined && body.measuredValue !== null ? Number(body.measuredValue) : null,
+      description: body.description ? String(body.description).slice(0, 240) : null,
+      createdAt: Date.now()
+    };
+    store.rodocam.reports.unshift(report);
+    if (store.rodocam.reports.length > 500) store.rodocam.reports.length = 500;
+    if (!Array.isArray(store.rodocam.recentEvents)) store.rodocam.recentEvents = [];
+    store.rodocam.recentEvents.unshift({
+      ts: Date.now(),
+      type: 'Novo Alerta',
+      detail: `${type} (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+    });
+    saveStoreNow();
+    sendJson(res, 200, { ok: true, report });
+    return;
+  }
+
+  if (pathname.startsWith('/api/rodocam/reports/') && pathname.endsWith('/vote') && req.method === 'POST') {
+    if (!store.rodocam) store.rodocam = createDefaultRodocamStore();
+    if (!Array.isArray(store.rodocam.reports)) store.rodocam.reports = [];
+    const parts = pathname.split('/');
+    const reportId = parts[4];
+    const body = await readJsonBody(req);
+    const confirm = body.vote === 'confirm' || body.confirm === true;
+    const idx = store.rodocam.reports.findIndex((r) => r.id === reportId);
+    if (idx !== -1) {
+      if (confirm) {
+        store.rodocam.reports[idx].distinctConfirmations = (store.rodocam.reports[idx].distinctConfirmations || 1) + 1;
+        store.rodocam.reports[idx].confidenceScore = (store.rodocam.reports[idx].confidenceScore || 1) + 1;
+      } else {
+        store.rodocam.reports[idx].confidenceScore = (store.rodocam.reports[idx].confidenceScore || 1) - 1.5;
+        if (store.rodocam.reports[idx].confidenceScore <= 0.5) {
+          store.rodocam.reports.splice(idx, 1);
+        }
+      }
+      saveStoreNow();
+    }
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  // 2J. Painel Web Admin dedicado do RodoCam (/rodocam-admin ou /rodocam)
   if (pathname === '/rodocam-admin' || pathname === '/rodocam-admin/' || pathname === '/rodocam' || pathname === '/painel-rodocam') {
     try {
       const html = fs.readFileSync(RODOCAM_ADMIN_HTML_FILE, 'utf8');
