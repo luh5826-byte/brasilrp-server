@@ -118,13 +118,50 @@ function createDefaultRecStore() {
       peakOnline: 0,
       peakOnlineAt: null,
       otaUpdates: 0,
-      telegramClicks: 0
+      telegramClicks: 0,
+      bugReports: 0
     },
     users: {},
     daily: {},
     recentEvents: [],
+    bugReports: [],
     latestPush: null
   };
+}
+
+function fmtRecDurMs(ms) {
+  const sec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function pruneRecOnline(now) {
+  if (!store.rec) return;
+  const rec = store.rec;
+  let changed = false;
+  for (const [did, p] of recOnline.entries()) {
+    if (now - p.lastPingAt > REC_ONLINE_TTL_MS) {
+      recOnline.delete(did);
+      const durMs = Math.max(0, (p.lastPingAt || now) - (p.firstConnectedAt || now));
+      const u = rec.users[did];
+      if (u) {
+        u.lastExitAt = now;
+        u.totalPlayMs = (u.totalPlayMs || 0) + durMs;
+        if (p.scene) u.lastScene = p.scene;
+        if (p.timeline) u.lastTimeline = p.timeline;
+      }
+      if (!Array.isArray(rec.recentEvents)) rec.recentEvents = [];
+      rec.recentEvents.unshift({
+        ts: now,
+        type: 'Saída',
+        detail: `${p.device} saiu do jogo (ficou ${fmtRecDurMs(durMs)} • cena: ${p.scene || '-'})`
+      });
+      if (rec.recentEvents.length > 150) rec.recentEvents.length = 150;
+      changed = true;
+    }
+  }
+  if (changed) markDirty();
 }
 
 function createDefaultRodocamStore() {
@@ -1724,17 +1761,33 @@ const server = http.createServer(async (req, res) => {
     const appVersion = String(body.appVersion || '0.6.0.1.1').slice(0, 24);
     const patchVersion = parseInt(body.patchVersion || '1', 10) || 1;
     const ev = String(body.event || 'heartbeat').slice(0, 32);
+    const scene = String(body.scene || '').trim().slice(0, 80);
+    const timeline = String(body.timeline || '').trim().slice(0, 80);
+    const detail = String(body.detail || '').trim().slice(0, 300);
+    const freezeMs = parseInt(body.freezeMs || '0', 10) || 0;
+    const memMb = Number(body.memMb || 0) || 0;
+    const nodes = parseInt(body.nodes || '0', 10) || 0;
+    const breadcrumbs = String(body.breadcrumbs || '').trim().slice(0, 300);
 
     if (!store.rec) store.rec = createDefaultRecStore();
     const rec = store.rec;
+    if (!Array.isArray(rec.bugReports)) rec.bugReports = [];
+    if (!Array.isArray(rec.recentEvents)) rec.recentEvents = [];
     const dKey = dayKey(now);
     if (!rec.daily[dKey]) {
       rec.daily[dKey] = { sessions: 0, uniqueUsers: [], peakOnline: 0, otaUpdates: 0 };
     }
     const dayBucket = rec.daily[dKey];
 
+    function pushRecEvent(type, text) {
+      rec.recentEvents.unshift({ ts: now, type, detail: text });
+      if (rec.recentEvents.length > 150) rec.recentEvents.length = 150;
+    }
+
     let onlineEntry = recOnline.get(deviceId);
-    if (!onlineEntry) {
+    let justEntered = false;
+    if (!onlineEntry && ev !== 'exit' && ev !== 'close') {
+      justEntered = true;
       onlineEntry = {
         deviceId,
         device,
@@ -1742,16 +1795,20 @@ const server = http.createServer(async (req, res) => {
         locale,
         appVersion,
         patchVersion,
+        scene: scene || 'main',
+        timeline: timeline || '',
         ip: maskIp(ip),
         firstConnectedAt: now,
         lastPingAt: now
       };
       recOnline.set(deviceId, onlineEntry);
-    } else {
+    } else if (onlineEntry) {
       onlineEntry.lastPingAt = now;
       onlineEntry.locale = locale;
       onlineEntry.patchVersion = patchVersion;
       onlineEntry.device = device;
+      if (scene) onlineEntry.scene = scene;
+      if (timeline) onlineEntry.timeline = timeline;
     }
 
     if (recOnline.size > rec.totals.peakOnline) {
@@ -1773,6 +1830,11 @@ const server = http.createServer(async (req, res) => {
         patchVersion,
         firstSeen: now,
         lastSeen: now,
+        lastEnterAt: now,
+        lastExitAt: null,
+        totalPlayMs: 0,
+        lastScene: scene || '',
+        lastTimeline: timeline || '',
         sessions: 0,
         ip: maskIp(ip)
       };
@@ -1782,18 +1844,46 @@ const server = http.createServer(async (req, res) => {
     userRec.locale = locale;
     userRec.patchVersion = patchVersion;
     userRec.device = device;
+    if (scene) userRec.lastScene = scene;
+    if (timeline) userRec.lastTimeline = timeline;
     pushUnique(dayBucket.uniqueUsers, deviceId);
 
-    function pushRecEvent(type, detail) {
-      rec.recentEvents.unshift({ ts: now, type, detail });
-      if (rec.recentEvents.length > 120) rec.recentEvents.length = 120;
-    }
-
-    if (ev === 'open') {
+    if (ev === 'open' || (justEntered && ev === 'heartbeat')) {
       rec.totals.sessions += 1;
       userRec.sessions += 1;
+      userRec.lastEnterAt = now;
       dayBucket.sessions += 1;
-      pushRecEvent('Acesso', `${device} • ${locale} • Patch v${patchVersion}`);
+      pushRecEvent('Entrada', `${device} entrou no jogo • ${locale} • Patch v${patchVersion}`);
+    } else if (ev === 'exit' || ev === 'close') {
+      const durMs = onlineEntry ? Math.max(0, now - (onlineEntry.firstConnectedAt || now)) : 0;
+      recOnline.delete(deviceId);
+      userRec.lastExitAt = now;
+      userRec.totalPlayMs = (userRec.totalPlayMs || 0) + durMs;
+      pushRecEvent('Saída', `${device} saiu do jogo (ficou ${fmtRecDurMs(durMs)} • cena: ${scene || userRec.lastScene || '-'})`);
+    } else if (ev === 'scene_enter') {
+      pushRecEvent('Cena', `${device} entrou em ${scene || '-'}${timeline ? ' (' + timeline + ')' : ''}`);
+    } else if (ev === 'freeze_detected' || ev === 'crash_detected' || ev === 'bug_report') {
+      rec.totals.bugReports = (rec.totals.bugReports || 0) + 1;
+      const report = {
+        ts: now,
+        deviceId,
+        device,
+        os: osName,
+        locale,
+        patchVersion,
+        kind: ev,
+        scene: scene || userRec.lastScene || '-',
+        timeline: timeline || userRec.lastTimeline || '-',
+        freezeMs,
+        memMb,
+        nodes,
+        detail: detail || (ev === 'crash_detected' ? 'Sessão anterior fechou/travou sem sair normalmente' : 'Travamento detectado pelo watchdog'),
+        breadcrumbs
+      };
+      rec.bugReports.unshift(report);
+      if (rec.bugReports.length > 100) rec.bugReports.length = 100;
+      const label = ev === 'crash_detected' ? 'CRASH ANTERIOR' : (ev === 'freeze_detected' ? `FREEZE ${freezeMs}ms` : 'BUG');
+      pushRecEvent('BUG', `${device} • ${label} em ${report.scene}${report.timeline && report.timeline !== '-' ? ' [' + report.timeline + ']' : ''} • ${report.detail}`);
     } else if (ev === 'ota_applied') {
       rec.totals.otaUpdates += 1;
       dayBucket.otaUpdates += 1;
@@ -2507,10 +2597,9 @@ const server = http.createServer(async (req, res) => {
       if (!store.rec) store.rec = createDefaultRecStore();
       const rec = store.rec;
       const now = Date.now();
-      for (const [did, p] of recOnline.entries()) {
-        if (now - p.lastPingAt > REC_ONLINE_TTL_MS) recOnline.delete(did);
-      }
+      pruneRecOnline(now);
       const onlineList = Array.from(recOnline.values()).sort((a, b) => b.lastPingAt - a.lastPingAt);
+      const onlineSet = new Set(onlineList.map(p => p.deviceId));
       const usersArr = Object.values(rec.users);
       const locales = {};
       const patchVersions = {};
@@ -2532,7 +2621,8 @@ const server = http.createServer(async (req, res) => {
         }));
       const recentUsers = usersArr
         .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
-        .slice(0, 50);
+        .slice(0, 50)
+        .map(u => Object.assign({}, u, { isOnline: onlineSet.has(u.deviceId) }));
       sendJson(res, 200, {
         onlineCount: onlineList.length,
         onlinePlayers: onlineList,
@@ -2542,7 +2632,8 @@ const server = http.createServer(async (req, res) => {
         patchVersions,
         daily,
         recentUsers,
-        recentEvents: (rec.recentEvents || []).slice(0, 60),
+        recentEvents: (rec.recentEvents || []).slice(0, 80),
+        bugReports: (rec.bugReports || []).slice(0, 60),
         latestPush: rec.latestPush || null
       });
       return;
@@ -3715,9 +3806,7 @@ setInterval(() => {
   for (const [tok, exp] of adminSessions.entries()) {
     if (now > exp) adminSessions.delete(tok);
   }
-  for (const [did, p] of recOnline.entries()) {
-    if (now - p.lastPingAt > REC_ONLINE_TTL_MS) recOnline.delete(did);
-  }
+  pruneRecOnline(now);
 }, 20000);
 
 server.listen(PORT, '0.0.0.0', () => {

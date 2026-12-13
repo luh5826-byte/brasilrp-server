@@ -188,6 +188,11 @@
         <div class="stat-value" style="color:#38bdf8" id="stTg">0</div>
         <div class="stat-sub">Pedidos / Canal</div>
       </div>
+      <div class="stat-card">
+        <div class="stat-label">Bugs / Travamentos</div>
+        <div class="stat-value" style="color:var(--red)" id="stBugs">0</div>
+        <div class="stat-sub">Detectados pelo Watchdog</div>
+      </div>
     </div>
 
     <div class="panel">
@@ -205,8 +210,18 @@
       <h2>Jogando Agora (Tempo Real) <span class="badge" id="onlineBadge">0 online</span></h2>
       <div style="overflow-x:auto">
         <table>
-          <thead><tr><th>Dispositivo</th><th>Aparelho / OS</th><th>Idioma</th><th>Patch OTA</th><th>Online há</th><th>IP</th></tr></thead>
-          <tbody id="onlineTable"><tr><td colspan="6" class="empty">Nenhum jogador online no momento.</td></tr></tbody>
+          <thead><tr><th>Dispositivo</th><th>Aparelho / OS</th><th>Idioma</th><th>Patch OTA</th><th>Cena / Diálogo</th><th>Online há</th><th>IP</th></tr></thead>
+          <tbody id="onlineTable"><tr><td colspan="7" class="empty">Nenhum jogador online no momento.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel" style="border-color:#7f1d1d">
+      <h2 style="color:#f87171">Detector de Travamentos &amp; Bugs (Watchdog OTA) <span class="badge" id="bugsBadge" style="background:#7f1d1d;color:#fecaca">0 relatos</span></h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Hora</th><th>Aparelho / Patch</th><th>Tipo</th><th>Cena / Timeline</th><th>RAM / Nós</th><th>Detalhe &amp; Rastro</th></tr></thead>
+          <tbody id="bugsTable"><tr><td colspan="6" class="empty">Nenhum travamento ou erro reportado ainda.</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -229,10 +244,10 @@
 
     <div class="two-col">
       <div class="panel">
-        <h2>Jogadores Recentes</h2>
+        <h2>Jogadores Recentes (Entradas &amp; Saídas)</h2>
         <div style="overflow-x:auto">
           <table>
-            <thead><tr><th>ID</th><th>Aparelho</th><th>Acessos</th><th>Patch</th><th>Último Acesso</th></tr></thead>
+            <thead><tr><th>Status</th><th>Aparelho</th><th>Acessos</th><th>Entrou em</th><th>Saiu em</th><th>Tempo / Cena</th></tr></thead>
             <tbody id="usersTable"></tbody>
           </table>
         </div>
@@ -334,10 +349,11 @@ function renderStats(d) {
   document.getElementById('stUnique').textContent = d.uniqueUsersCount || 0;
   document.getElementById('stOta').textContent = d.totals.otaUpdates || 0;
   document.getElementById('stTg').textContent = d.totals.telegramClicks || 0;
+  document.getElementById('stBugs').textContent = (d.totals && d.totals.bugReports) || (d.bugReports ? d.bugReports.length : 0);
 
   const onlineTb = document.getElementById('onlineTable');
   if (!d.onlinePlayers || d.onlinePlayers.length === 0) {
-    onlineTb.innerHTML = '<tr><td colspan="6" class="empty">Nenhum jogador online no momento.</td></tr>';
+    onlineTb.innerHTML = '<tr><td colspan="7" class="empty">Nenhum jogador online no momento.</td></tr>';
   } else {
     onlineTb.innerHTML = d.onlinePlayers.map(p => `
       <tr>
@@ -345,8 +361,27 @@ function renderStats(d) {
         <td>${esc(p.device)} (${esc(p.os)})</td>
         <td><span class="badge ${String(p.locale).startsWith('pt') ? 'badge-pt' : 'badge-en'}">${esc(p.locale)}</span></td>
         <td><span class="badge badge-ota">v${esc(p.patchVersion)}</span></td>
+        <td><code>${esc(p.scene || '-')}</code>${p.timeline ? '<br><span style="font-size:11px;color:var(--muted)">' + esc(p.timeline) + '</span>' : ''}</td>
         <td>${fmtDur((Date.now() - p.firstConnectedAt) / 1000)}</td>
         <td>${esc(p.ip)}</td>
+      </tr>
+    `).join('');
+  }
+
+  const bugs = d.bugReports || [];
+  document.getElementById('bugsBadge').textContent = bugs.length + ' relatos';
+  const bugsTb = document.getElementById('bugsTable');
+  if (!bugs.length) {
+    bugsTb.innerHTML = '<tr><td colspan="6" class="empty">Nenhum travamento ou erro reportado ainda.</td></tr>';
+  } else {
+    bugsTb.innerHTML = bugs.map(b => `
+      <tr>
+        <td>${fmtTime(b.ts)}</td>
+        <td>${esc(b.device)}<br><span style="font-size:11px;color:var(--muted)">${esc(b.os)} • Patch v${esc(b.patchVersion)}</span></td>
+        <td><span class="badge" style="background:#7f1d1d;color:#fecaca">${esc(b.kind === 'crash_detected' ? 'CRASH' : (b.kind === 'freeze_detected' ? 'FREEZE ' + (b.freezeMs || 0) + 'ms' : 'BUG'))}</span></td>
+        <td><code>${esc(b.scene || '-')}</code><br><span style="font-size:11px;color:var(--muted)">${esc(b.timeline || '-')}</span></td>
+        <td>${b.memMb ? esc(b.memMb) + ' MB' : '-'}<br><span style="font-size:11px;color:var(--muted)">${b.nodes ? esc(b.nodes) + ' nós' : ''}</span></td>
+        <td>${esc(b.detail || '-')}${b.breadcrumbs ? '<br><span style="font-size:11px;color:var(--cyan)">' + esc(b.breadcrumbs) + '</span>' : ''}</td>
       </tr>
     `).join('');
   }
@@ -375,13 +410,27 @@ function renderStats(d) {
   const usersTb = document.getElementById('usersTable');
   const users = d.recentUsers || [];
   usersTb.innerHTML = users.length ? users.map(u => `
-    <tr><td><code>${esc(u.deviceId.slice(0, 14))}</code></td><td>${esc(u.device)}</td><td>${u.sessions}</td><td><span class="badge badge-ota">v${esc(u.patchVersion)}</span></td><td>${fmtTime(u.lastSeen)}</td></tr>
-  `).join('') : '<tr><td colspan="5" class="empty">Nenhum jogador registrado ainda.</td></tr>';
+    <tr>
+      <td><span class="badge" style="background:${u.isOnline ? '#14532d;color:#86efac' : '#26213b;color:#9b93b8'}">${u.isOnline ? 'ONLINE' : 'OFFLINE'}</span></td>
+      <td>${esc(u.device)}<br><span style="font-size:11px;color:var(--muted)">v${esc(u.patchVersion)} • ${esc(u.locale || 'pt_BR')}</span></td>
+      <td>${u.sessions || 0}</td>
+      <td>${fmtTime(u.lastEnterAt || u.firstSeen)}</td>
+      <td>${u.isOnline ? '<span style="color:var(--green)">Jogando</span>' : fmtTime(u.lastExitAt || u.lastSeen)}</td>
+      <td>${fmtDur((u.totalPlayMs || 0) / 1000)}<br><span style="font-size:11px;color:var(--muted)">${esc(u.lastScene || '-')}</span></td>
+    </tr>
+  `).join('') : '<tr><td colspan="6" class="empty">Nenhum jogador registrado ainda.</td></tr>';
 
   const evTb = document.getElementById('eventsTable');
   const evs = d.recentEvents || [];
+  const evColor = t => {
+    if (t === 'BUG') return 'background:#7f1d1d;color:#fecaca';
+    if (t === 'Entrada' || t === 'Acesso') return 'background:#14532d;color:#86efac';
+    if (t === 'Saída') return 'background:#451a03;color:#fde68a';
+    if (t === 'Cena') return 'background:#0c4a6e;color:#bae6fd';
+    return '';
+  };
   evTb.innerHTML = evs.length ? evs.map(e => `
-    <tr><td>${fmtShortTime(e.ts)}</td><td><span class="badge">${esc(e.type)}</span></td><td>${esc(e.detail)}</td></tr>
+    <tr><td>${fmtShortTime(e.ts)}</td><td><span class="badge" style="${evColor(e.type)}">${esc(e.type)}</span></td><td>${esc(e.detail)}</td></tr>
   `).join('') : '<tr><td colspan="3" class="empty">Nenhum evento ainda.</td></tr>';
 
   const lp = d.latestPush;
