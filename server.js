@@ -17,6 +17,8 @@ const RADAR_LC_IMG_FILE = path.join(__dirname, 'radar_lc.jpg');
 const REC_ADMIN_HTML_FILE = path.join(__dirname, 'rec_admin.html');
 const MISIDE_ADMIN_HTML_FILE = path.join(__dirname, 'miside_admin.html');
 const RODOCAM_ADMIN_HTML_FILE = path.join(__dirname, 'rodocam_admin.html');
+const MBM_ADMIN_HTML_FILE = path.join(__dirname, 'mbm_admin.html');
+const MBM_PAGE_HTML_FILE = path.join(__dirname, 'mbm_page.html');
 
 // Sessoes de admin em memoria: token -> expiresAt
 const adminSessions = new Map();
@@ -33,6 +35,8 @@ const MISIDE_ONLINE_TTL_MS = 90 * 1000;
 // Motoristas online no app RodoCam (via telemetria HTTP): clientKey -> rodocamClientObj
 const rodocamOnline = new Map();
 const RODOCAM_ONLINE_TTL_MS = 5 * 60 * 1000;
+const mbmOnline = new Map();
+const MBM_ONLINE_TTL_MS = 90 * 1000;
 // Rate-limit anti-spam de alertas RodoCam por IP e cache de POIs (6h)
 const rodocamReportRateLimit = new Map();
 const rodocamPoiCache = new Map();
@@ -1912,6 +1916,129 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 500, { error: 'rec_admin.html nao encontrado' });
     }
     return;
+  }
+
+  // 2C-MBM. Monster Black Market PT-BR — Página Pública, Painel Admin, Manifesto OTA e Telemetria
+  const ensureMbmStats = () => {
+    if (!stats.mbm) {
+      stats.mbm = {
+        totals: { sessions: 0, otaUpdates: 0 },
+        users: {},
+        events: [],
+        latestPush: null,
+        manifest: {
+          patch_version: 1,
+          apk_version_code: 1,
+          patch_url: '',
+          patch_sha256: '',
+          apk_url: '',
+          apk_sha256: '',
+          changelog: 'Port Android arm64-v8a + Tradução PT-BR completa (1.855 linhas) + Seletor nativo de idioma + Popup HentaiGames.'
+        }
+      };
+    }
+    return stats.mbm;
+  };
+  if (pathname === '/mbm' || pathname === '/mbm/') {
+    try {
+      const html = fs.readFileSync(MBM_PAGE_HTML_FILE, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
+    } catch (err) {
+      sendJson(res, 500, { error: 'mbm_page.html nao encontrado' });
+    }
+    return;
+  }
+  if (pathname === '/mbm-admin' || pathname === '/mbm-admin/' || pathname === '/painel-mbm') {
+    try {
+      const html = fs.readFileSync(MBM_ADMIN_HTML_FILE, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
+    } catch (err) {
+      sendJson(res, 500, { error: 'mbm_admin.html nao encontrado' });
+    }
+    return;
+  }
+  if (pathname === '/api/mbm/manifest' && req.method === 'GET') {
+    const mbm = ensureMbmStats();
+    sendJson(res, 200, mbm.manifest);
+    return;
+  }
+  if (pathname === '/api/mbm/heartbeat' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const now = Date.now();
+    const mbm = ensureMbmStats();
+    const deviceId = String(body.deviceId || 'anon').slice(0, 64);
+    const device = String(body.device || 'Android').slice(0, 64);
+    const locale = String(body.locale || 'pt-br').slice(0, 16);
+    const patchVersion = Number(body.patchVersion) || 1;
+    const ev = String(body.event || 'ping').slice(0, 32);
+    mbmOnline.set(deviceId, { deviceId, device, locale, patchVersion, lastSeen: now });
+    if (!mbm.users[deviceId]) mbm.users[deviceId] = { device, firstSeen: now, sessions: 0 };
+    mbm.users[deviceId].lastSeen = now;
+    mbm.users[deviceId].locale = locale;
+    mbm.users[deviceId].patchVersion = patchVersion;
+    const pushMbmEv = (tag, text) => {
+      mbm.events.unshift({ ts: now, tag, text });
+      if (mbm.events.length > 150) mbm.events.length = 150;
+    };
+    if (ev === 'start' || ev === 'launch') {
+      mbm.totals.sessions += 1;
+      mbm.users[deviceId].sessions += 1;
+      pushMbmEv('Entrada', `${device} iniciou o jogo • ${locale} • Patch v${patchVersion}`);
+    } else if (ev === 'ota_applied') {
+      mbm.totals.otaUpdates += 1;
+      pushMbmEv('OTA', `${device} aplicou Patch v${patchVersion}`);
+    } else if (ev === 'lang_change') {
+      pushMbmEv('Idioma', `${device} mudou idioma para ${locale}`);
+    }
+    markDirty();
+    sendJson(res, 200, { ok: true, online: mbmOnline.size, push: mbm.latestPush || null });
+    return;
+  }
+  if (pathname.startsWith('/api/mbm/admin/')) {
+    const pass = String(req.headers['x-admin-password'] || '');
+    if (pass !== ADMIN_PASSWORD) {
+      sendJson(res, 401, { error: 'Senha inválida' });
+      return;
+    }
+    const mbm = ensureMbmStats();
+    const now = Date.now();
+    for (const [k, v] of mbmOnline.entries()) {
+      if (now - v.lastSeen > MBM_ONLINE_TTL_MS) mbmOnline.delete(k);
+    }
+    if (pathname === '/api/mbm/admin/stats' && req.method === 'GET') {
+      sendJson(res, 200, {
+        online: mbmOnline.size,
+        totals: mbm.totals,
+        uniqueUsers: Object.keys(mbm.users || {}).length,
+        manifest: mbm.manifest,
+        events: mbm.events || []
+      });
+      return;
+    }
+    if (pathname === '/api/mbm/admin/manifest' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      mbm.manifest = Object.assign({}, mbm.manifest, {
+        patch_version: Number(body.patch_version) || mbm.manifest.patch_version || 1,
+        apk_version_code: Number(body.apk_version_code) || mbm.manifest.apk_version_code || 1,
+        patch_url: String(body.patch_url || ''),
+        patch_sha256: String(body.patch_sha256 || ''),
+        apk_url: String(body.apk_url || ''),
+        apk_sha256: String(body.apk_sha256 || ''),
+        changelog: String(body.changelog || '')
+      });
+      markDirty();
+      sendJson(res, 200, { ok: true, manifest: mbm.manifest });
+      return;
+    }
+    if (pathname === '/api/mbm/admin/push' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      mbm.latestPush = { id: Date.now(), title: String(body.title || ''), body: String(body.body || '') };
+      markDirty();
+      sendJson(res, 200, { ok: true, push: mbm.latestPush });
+      return;
+    }
   }
 
   // 2D. Telemetria & Heartbeat em tempo real do jogo MiSide PT-BR/ES

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel Admin — Monster Black Market OTA</title>
+  <style>
+    :root { --bg:#110f16; --card:#1b1724; --border:#d49b38; --accent:#ff8000; --text:#f4efe6; --muted:#a89e8e; --ok:#3ad27a; --err:#ff5c5c; }
+    * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; }
+    body { background:var(--bg); color:var(--text); padding:18px; }
+    .container { max-width:1100px; margin:0 auto; }
+    h1 { color:#ffe0a3; font-size:22px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+    .card { background:var(--card); border:1px solid rgba(212,155,56,0.35); border-radius:12px; padding:16px; margin-bottom:16px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:16px; }
+    .kpi { background:rgba(0,0,0,0.3); border:1px solid rgba(212,155,56,0.25); border-radius:10px; padding:12px; }
+    .kpi .k { font-size:11px; color:var(--muted); text-transform:uppercase; }
+    .kpi .v { font-size:22px; font-weight:700; color:#fff; margin-top:4px; }
+    label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+    input, textarea { width:100%; background:#120f19; border:1px solid rgba(212,155,56,0.35); color:#fff; padding:10px; border-radius:8px; font-size:14px; }
+    button { background:linear-gradient(135deg,#d49b38,#ff8000); color:#14101a; border:none; padding:10px 16px; border-radius:8px; font-weight:700; cursor:pointer; margin-top:12px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    @media (max-width:700px){ .row { grid-template-columns:1fr; } }
+    .feed { max-height:320px; overflow:auto; font-size:13px; }
+    .ev { padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.06); }
+    .ev .t { color:var(--muted); font-size:11px; margin-right:6px; }
+    .ev .tag { display:inline-block; background:rgba(255,128,0,0.18); color:#ffb366; padding:2px 6px; border-radius:4px; font-size:11px; margin-right:6px; }
+    .msg { margin-top:10px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>
+      <span>Monster Black Market — Painel OTA & Telemetria</span>
+      <a href="/mbm" target="_blank" style="font-size:13px;color:#ffb366;text-decoration:none;">Abrir Página Pública ↗</a>
+    </h1>
+
+    <div class="card" id="loginCard">
+      <label>Senha do Painel Admin</label>
+      <input type="password" id="adminPass" placeholder="Digite a senha do painel...">
+      <button onclick="login()">Entrar no Painel</button>
+      <div class="msg" id="loginMsg"></div>
+    </div>
+
+    <div id="dash" style="display:none;">
+      <div class="grid">
+        <div class="kpi"><div class="k">Online Agora</div><div class="v" id="kOnline">0</div></div>
+        <div class="kpi"><div class="k">Sessões Totais</div><div class="v" id="kSessions">0</div></div>
+        <div class="kpi"><div class="k">Atualizações OTA</div><div class="v" id="kOta">0</div></div>
+        <div class="kpi"><div class="k">Dispositivos Únicos</div><div class="v" id="kUsers">0</div></div>
+      </div>
+
+      <div class="card">
+        <h3 style="color:#ffe0a3;margin-bottom:8px;">Manifesto OTA (Patch & APK)</h3>
+        <div class="row">
+          <div><label>Patch Version</label><input type="number" id="mPatchVer"></div>
+          <div><label>APK Version Code</label><input type="number" id="mApkVer"></div>
+        </div>
+        <label>Patch URL (ZIP cumulativo de tradução/assets)</label>
+        <input type="text" id="mPatchUrl">
+        <label>Patch SHA-256</label>
+        <input type="text" id="mPatchSha">
+        <label>APK URL (GitHub Releases arm64-v8a)</label>
+        <input type="text" id="mApkUrl">
+        <label>APK SHA-256</label>
+        <input type="text" id="mApkSha">
+        <label>Changelog</label>
+        <textarea id="mChangelog" rows="3"></textarea>
+        <button onclick="saveManifest()">Salvar & Publicar Manifesto OTA</button>
+        <div class="msg" id="manifestMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="color:#ffe0a3;margin-bottom:8px;">Aviso Push In-Game</h3>
+        <input type="text" id="pushTitle" placeholder="Título do aviso (ex: Nova tradução disponível!)">
+        <textarea id="pushBody" rows="2" placeholder="Mensagem exibida na popup do jogo..." style="margin-top:8px;"></textarea>
+        <button onclick="sendPush()">Enviar Aviso In-Game</button>
+        <div class="msg" id="pushMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="color:#ffe0a3;margin-bottom:8px;">Eventos em Tempo Real</h3>
+        <div class="feed" id="feed">Carregando...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let PASS = localStorage.getItem('mbm_admin_pass') || '';
+    if (PASS) { document.getElementById('adminPass').value = PASS; login(); }
+
+    async function api(path, method='GET', body=null) {
+      const opts = { method, headers: { 'x-admin-password': PASS, 'Content-Type': 'application/json' } };
+      if (body) opts.body = JSON.stringify(body);
+      const r = await fetch(path, opts);
+      return r.json();
+    }
+
+    async function login() {
+      PASS = document.getElementById('adminPass').value.trim();
+      const res = await api('/api/mbm/admin/stats');
+      if (res.error) {
+        document.getElementById('loginMsg').textContent = 'Erro: ' + res.error;
+        document.getElementById('loginMsg').style.color = '#ff5c5c';
+        return;
+      }
+      localStorage.setItem('mbm_admin_pass', PASS);
+      document.getElementById('loginCard').style.display = 'none';
+      document.getElementById('dash').style.display = 'block';
+      render(res);
+      setInterval(async () => { const d = await api('/api/mbm/admin/stats'); if (!d.error) render(d); }, 10000);
+    }
+
+    function render(d) {
+      document.getElementById('kOnline').textContent = d.online || 0;
+      document.getElementById('kSessions').textContent = (d.totals && d.totals.sessions) || 0;
+      document.getElementById('kOta').textContent = (d.totals && d.totals.otaUpdates) || 0;
+      document.getElementById('kUsers').textContent = d.uniqueUsers || 0;
+      const m = d.manifest || {};
+      if (!document.activeElement || document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        document.getElementById('mPatchVer').value = m.patch_version || 1;
+        document.getElementById('mApkVer').value = m.apk_version_code || 1;
+        document.getElementById('mPatchUrl').value = m.patch_url || '';
+        document.getElementById('mPatchSha').value = m.patch_sha256 || '';
+        document.getElementById('mApkUrl').value = m.apk_url || '';
+        document.getElementById('mApkSha').value = m.apk_sha256 || '';
+        document.getElementById('mChangelog').value = m.changelog || '';
+      }
+      const feed = document.getElementById('feed');
+      feed.innerHTML = (d.events || []).map(e =>
+        `<div class="ev"><span class="t">${new Date(e.ts).toLocaleTimeString()}</span><span class="tag">${e.tag}</span>${e.text}</div>`
+      ).join('') || '<div class="ev">Nenhum evento registrado ainda.</div>';
+    }
+
+    async function saveManifest() {
+      const body = {
+        patch_version: Number(document.getElementById('mPatchVer').value) || 1,
+        apk_version_code: Number(document.getElementById('mApkVer').value) || 1,
+        patch_url: document.getElementById('mPatchUrl').value.trim(),
+        patch_sha256: document.getElementById('mPatchSha').value.trim(),
+        apk_url: document.getElementById('mApkUrl').value.trim(),
+        apk_sha256: document.getElementById('mApkSha').value.trim(),
+        changelog: document.getElementById('mChangelog').value
+      };
+      const res = await api('/api/mbm/admin/manifest', 'POST', body);
+      document.getElementById('manifestMsg').textContent = res.ok ? 'Manifesto OTA atualizado com sucesso!' : ('Erro: ' + res.error);
+      document.getElementById('manifestMsg').style.color = res.ok ? '#3ad27a' : '#ff5c5c';
+    }
+
+    async function sendPush() {
+      const res = await api('/api/mbm/admin/push', 'POST', {
+        title: document.getElementById('pushTitle').value.trim(),
+        body: document.getElementById('pushBody').value.trim()
+      });
+      document.getElementById('pushMsg').textContent = res.ok ? 'Aviso Push enviado!' : ('Erro: ' + res.error);
+      document.getElementById('pushMsg').style.color = res.ok ? '#3ad27a' : '#ff5c5c';
+    }
+  </script>
+</body>
+</html>

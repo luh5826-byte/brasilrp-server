@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monster Black Market — Port Android PT-BR | HentaiGames</title>
+  <style>
+    :root {
+      --bg: #110f16;
+      --card: #1b1724;
+      --border: #d49b38;
+      --accent: #ff8000;
+      --text: #f4efe6;
+      --muted: #b0a695;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    body {
+      background: radial-gradient(circle at top, #261d34 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .wrap {
+      max-width: 680px;
+      width: 100%;
+      background: var(--card);
+      border: 2px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.65), 0 0 24px rgba(212,155,56,0.18);
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(255,128,0,0.15);
+      border: 1px solid var(--accent);
+      color: #ffb366;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.6px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 26px; color: #ffe0a3; margin-bottom: 6px; }
+    .sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat {
+      background: rgba(0,0,0,0.28);
+      border: 1px solid rgba(212,155,56,0.3);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat .v { font-size: 18px; font-weight: 700; color: #fff; margin-top: 4px; }
+    .changelog {
+      background: rgba(0,0,0,0.25);
+      border-left: 3px solid var(--accent);
+      padding: 14px;
+      border-radius: 8px;
+      margin-bottom: 22px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #e6ddd0;
+      white-space: pre-wrap;
+    }
+    .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      flex: 1;
+      min-width: 180px;
+      text-align: center;
+      text-decoration: none;
+      font-weight: 700;
+      padding: 14px 18px;
+      border-radius: 10px;
+      transition: transform .12s ease, opacity .12s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #d49b38, #ff8000);
+      color: #16121c;
+    }
+    .btn-secondary {
+      background: #2a2436;
+      border: 1px solid var(--border);
+      color: #ffe0a3;
+    }
+    .foot {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">HENTAIGAMES • PORT ANDROID ARM64 + PT-BR</span>
+    <h1>Monster Black Market v2.1.2.0</h1>
+    <p class="sub">Port nativo Android (arm64-v8a / Android 16) com menu de idiomas nativo em Português (BR) e atualizações OTA automáticas.</p>
+
+    <div class="grid">
+      <div class="stat"><div class="k">Versão do APK</div><div class="v" id="apkVer">v1</div></div>
+      <div class="stat"><div class="k">Patch OTA PT-BR</div><div class="v" id="patchVer">v1</div></div>
+      <div class="stat"><div class="k">Arquitetura</div><div class="v">arm64-v8a</div></div>
+      <div class="stat"><div class="k">Idioma Nativo</div><div class="v">PT-BR</div></div>
+    </div>
+
+    <div class="changelog" id="changelog">Carregando informações da versão mais recente...</div>
+
+    <div class="btns">
+      <a class="btn btn-primary" id="btnDownload" href="#" target="_blank">Baixar APK Android (arm64)</a>
+      <a class="btn btn-secondary" href="https://t.me/DeveSerBug" target="_blank">Comunidade HentaiGames</a>
+    </div>
+
+    <div class="foot">Atualizações de tradução e correções são aplicadas automaticamente dentro do jogo via OTA.</div>
+  </div>
+
+  <script>
+    fetch('/api/mbm/manifest')
+      .then(r => r.json())
+      .then(m => {
+        document.getElementById('apkVer').textContent = 'v' + (m.apk_version_code || 1);
+        document.getElementById('patchVer').textContent = 'v' + (m.patch_version || 1);
+        document.getElementById('changelog').textContent = m.changelog || 'Port Android arm64-v8a + Tradução PT-BR completa (1.855 linhas) + Seletor de idioma nativo.';
+        const btn = document.getElementById('btnDownload');
+        if (m.apk_url) {
+          btn.href = m.apk_url;
+        } else {
+          btn.textContent = 'APK em preparação...';
+          btn.style.opacity = '0.6';
+          btn.removeAttribute('href');
+        }
+      })
+      .catch(() => {
+        document.getElementById('changelog').textContent = 'Erro ao carregar manifesto OTA.';
+      });
+  </script>
+</body>
+</html>
