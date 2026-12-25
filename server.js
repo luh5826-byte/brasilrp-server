@@ -1918,6 +1918,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 2C-WT. Waifur Tunes Port Nativo Android (@Kozcuogludev) — Manifesto OTA Público (APK + Patch Cumulativo)
+  if (pathname === '/api/waifurtunes/manifest' && req.method === 'GET') {
+    const wtManifest = (stats.waifurtunes && stats.waifurtunes.manifest) || {
+      app: 'waifurtunes',
+      author: '@Kozcuogludev',
+      patch_version: 1,
+      version_name: '1.0.4-ptbr-en-es-p1',
+      patch_url: 'https://raw.githubusercontent.com/luh5826-byte/brasilrp-updates/main/waifurtunes_ota/patch_v1.zip',
+      patch_sha256: '07aa7da194158b056018ddd95d2adc995d4d9661a7e8ffd730b663a90bcc6496',
+      changelog: 'Port Nativo Android (@Kozcuogludev) + Seletor nativo de idioma (PT-BR / EN / ES) + Tradução 100% auditada + Sistema OTA integrado de APK e Patch.',
+      cumulative: true,
+      apk_version_code: 5,
+      apk_version_name: '1.0.4',
+      apk_url: 'https://github.com/luh5826-byte/brasilrp-updates/releases/download/waifurtunes-v1.0.4/WaifurTunes_v1.0.4_PTBR_EN_ES_OTA.apk',
+      apk_sha256: '711aad686a4065e623646c1c7c238421bd8a79bb6c80ad974bdb5e3f16b87adb',
+      apk_changelog: 'Créditos oficiais @Kozcuogludev + Seletor de idioma nativo PT-BR/EN/ES em tempo real + Central OTA com permissão de atualização de APK e Patch no Android 16.',
+      apk_mandatory: false
+    };
+    sendJson(res, 200, wtManifest);
+    return;
+  }
+
   // 2C-MBM. Monster Black Market PT-BR — Página Pública, Painel Admin, Manifesto OTA e Telemetria
   const ensureMbmStats = () => {
     if (!stats.mbm) {
